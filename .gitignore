@@ -1,0 +1,46 @@
+.vs/
+build/
+releases/
+*.log
+*.user
+*.obj
+*.pdb
+*.res
+*.exe
+*.rgba
+*.pcm
+
+# Local design notes and development instructions
+/docs/
+AGENTS.md
+*architecture*.md
+*design*.md
+*roadmap*.md
+*world-bible*.md
+*plan.md
+
+# IDE resources, local workspaces and archives
+*.aps
+*.suo
+*.userprefs
+.vscode/
+.idea/
+*.zip
+*.7z
+*.bak
+
+# Local settings, saves and credentials
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.pfx
+*.p12
+credentials*.json
+secrets*.json
+chapter-v*.json
+traversal-v*.json
+metroidvania.json
+display.cfg
+save.txt

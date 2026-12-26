@@ -1,0 +1,93 @@
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{CD8AA309-0527-49FB-B9FC-5CCD07E76D41}</ProjectGuid>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>AshBound</TargetName>
+    <IntDir>$(ProjectDir)build\$(Configuration)\obj\</IntDir>
+    <OutDir>$(ProjectDir)build\$(Configuration)\</OutDir>
+    <OutDir Condition="'$(Configuration)'=='Release'">$(ProjectDir)releases\</OutDir>
+    <LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory>
+    <LinkIncremental Condition="'$(Configuration)'=='Release'">false</LinkIncremental>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RunChecks)'=='true'">
+    <IntDir>$(ProjectDir)build\checks\obj\</IntDir>
+    <OutDir>$(ProjectDir)build\checks\</OutDir>
+    <TargetName>Check</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)dependencies\raylib\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <DebugInformationFormat>OldStyle</DebugInformationFormat>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization Condition="'$(Configuration)'=='Debug'">Disabled</Optimization>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions Condition="'$(RunChecks)'=='true'">TEST_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <SubSystem Condition="'$(RunChecks)'=='true'">Console</SubSystem>
+      <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
+      <AdditionalLibraryDirectories>$(ProjectDir)dependencies\raylib\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>ucrt.lib;raylib.lib;opengl32.lib;winmm.lib;user32.lib;gdi32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <IgnoreSpecificDefaultLibraries>MSVCRT;libucrt;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <GenerateDebugInformation Condition="'$(Configuration)'=='Debug'">true</GenerateDebugInformation>
+      <GenerateDebugInformation Condition="'$(Configuration)'=='Release'">false</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ResourceCompile Include="art.rc" />
+    <ClInclude Include="src\battleArt.hpp" />
+    <ClInclude Include="src\checks.hpp" />
+    <ClInclude Include="src\combat.hpp" />
+    <ClInclude Include="src\courtyard.hpp" />
+    <ClInclude Include="src\effects.hpp" />
+    <ClInclude Include="src\ending.hpp" />
+    <ClInclude Include="src\game.hpp" />
+    <ClInclude Include="src\keeper.hpp" />
+    <ClInclude Include="src\keeperArt.hpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClInclude Include="src\opening.hpp" />
+    <ClInclude Include="src\presentation.hpp" />
+    <ClCompile Include="src\resources.cpp" />
+    <ClInclude Include="src\rooms.hpp" />
+    <ClInclude Include="src\route.hpp" />
+    <ClInclude Include="src\storage.hpp" />
+    <None Include="assets\audio\Ambience.wav" />
+    <None Include="assets\audio\Keeper.wav" />
+    <None Include="assets\audio\Signal.wav" />
+    <None Include="assets\audio\Stillness.wav" />
+    <None Include="assets\textures\Courtyard.png" />
+    <None Include="assets\textures\Hammer.png" />
+    <None Include="assets\textures\Master.png" />
+    <None Include="assets\textures\Mira.png" />
+    <None Include="assets\textures\Pump.png" />
+    <None Include="assets\textures\Title.png" />
+    <None Include="assets\textures\Veyr.png" />
+    <None Include="tools\Baker.cs" />
+    <None Include="tools\score.py" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
+
+
+

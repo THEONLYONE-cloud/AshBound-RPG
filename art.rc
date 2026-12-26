@@ -1,0 +1,12 @@
+101 RCDATA "assets/textures/Courtyard.png"
+102 RCDATA "assets/textures/Master.png"
+103 RCDATA "dependencies/raylib/Raylib-license.txt"
+104 RCDATA "assets/textures/Title.png"
+105 RCDATA "assets/textures/Veyr.png"
+106 RCDATA "assets/textures/Mira.png"
+107 RCDATA "assets/audio/Stillness.wav"
+108 RCDATA "assets/textures/Pump.png"
+110 RCDATA "assets/textures/Hammer.png"
+111 RCDATA "assets/audio/Keeper.wav"
+109 RCDATA "assets/audio/Signal.wav"
+
