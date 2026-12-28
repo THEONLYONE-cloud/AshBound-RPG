@@ -112,15 +112,19 @@ void main(){
     float v=dot(c.rgb,vec3(.299,.587,.114));
     finalColor=vec4(mix(c.rgb,vec3(.74,.93,1.08)*v,.92),c.a);
 })glsl");
-    Texture2D pump=readTexture(108);
+    Texture2D beasts[4]={readTexture(114),readTexture(115),readTexture(116),readTexture(117)};
+    Texture2D pump=readTexture(108), passages=readTexture(112), descent=readTexture(113);
     Opening opening;
     Texture2D title=readTexture(104), courtyard=readTexture(101), sheet=readTexture(102),hammerSheet=readTexture(110);
     Font logo=face("pala.ttf",140),serif=face("georgia.ttf",62),ui=face("segoeui.ttf",38);
-    bool ready() const { return pump.id && opening.ready() && title.id && courtyard.id && sheet.id && hammerSheet.id; }
+    bool ready() const { return beasts[2].id && beasts[3].id && beasts[0].id && beasts[1].id && pump.id && passages.id && descent.id && opening.ready() && title.id && courtyard.id && sheet.id && hammerSheet.id; }
     void close() {
         if(detail.id)UnloadShader(detail);
         if(silence.id)UnloadShader(silence);
         UnloadTexture(pump);
+        for(auto texture:beasts)UnloadTexture(texture);
+        UnloadTexture(passages);
+        UnloadTexture(descent);
         opening.close();
         for(auto tex:{title,courtyard,sheet,hammerSheet}) if(tex.id) UnloadTexture(tex);
         for(auto f:{logo,serif,ui}) if(f.texture.id!=GetFontDefault().texture.id) UnloadFont(f);
@@ -176,13 +180,70 @@ void main(){
         option(game,0,"Continue",game.save.state==FileState::Valid?names[game.save.room]:nullptr);
         option(game,1,"New Game");
         option(game,2,"Settings");
-        option(game,3,"Quit");
+        option(game,3,"Techniques");
+        option(game,4,"Quit");
         DrawRectangleRounded(Game::bossButton,.3f,6,Fade(deep,.9f));
-        text(ui,"F7    Bellows Keeper practice",109,617,21,gold,.5f);
-        if(game.save.state==FileState::Invalid) text(ui,"This save could not be read.",127,579,18,gold);
+        text(ui,"F7    Both bosses",109,617,21,gold,.5f);
+        DrawRectangleRounded(Game::gunnerButton,.3f,6,Fade(deep,.9f));
+        text(ui,"F8    Ironspitter practice",487,617,21,gold,.5f);
+        if(game.save.state==FileState::Invalid) text(ui,"This save could not be read.",105,588,15,gold);
         diamond(74,671,6,gold);
         text(ui,"NEVERMORE",91,671,17,mist,4);
         text(ui,"W / S   Navigate       Enter   Select",1209,671,20,paper,.5f,1);
+    }
+
+    void techniques(const Game& game) const {
+        bool titleView=game.bookFrom==Screen::Title;
+        bool learned=titleView?game.save.knowsBlade():game.fight.trained;
+        bool bell=titleView?game.save.chronobell:game.bell;
+        bool smith=titleView?(game.save.discoveries&SmithBit)!=0:game.restored();
+        bool heavy=smith || (titleView?game.save.weapons!=0:game.ownsHammer);
+        bool dive=titleView?game.save.knowsDive():game.fight.descent;
+        bool dash=titleView?game.save.core:game.hero.hasCore;
+        DrawTexturePro(courtyard,{0,0,float(courtyard.width),float(courtyard.height)},{0,0,W,H},{},0,Fade(WHITE,.18f));
+        DrawRectangleGradientV(0,0,W,H,Fade(deep,.46f),deep);
+        text(ui,"B E L L R U N N E R    /    FIELD MANUAL",88,59,17,gold,1);
+        text(serif,"Combat Techniques",85,114,51,paper);
+        text(ui,titleView?"CAMPAIGN":game.practice?"PRACTICE":"CURRENT RUN",1186,111,18,aqua,2,1);
+        rule(638,161,1100,brass);
+        auto row=[&](int i,const char* name,const char* keys,bool known,const char* hint){
+            float x=i<7?88:667,y=188+45*(i%7);
+            diamond(x+8,y,6,known?aqua:brass);
+            text(ui,name,x+27,y,21,known?paper:mist,.3f);
+            text(ui,known?keys:hint,x+512,y,18,known?gold:mist,.3f,1);
+            rule(x+257.5f,y+22,515,Fade(brass,.33f));
+        };
+        row(0,"Basic slash","J  /  Left click",true,"");
+        row(1,"Perfect parry","Tap S before impact",true,"");
+        row(2,"Threefold Slash","J    J    J",learned,"Gallery manual");
+        row(3,"Aerial Slash","Jump + J",learned,"Gallery manual");
+        row(4,"Ember Slash","Blade + K",true,"");
+        row(5,"Crushing follow-up","Hammer    J    J",heavy,"Workshop");
+        row(6,"Charged smash","Hold J, release at gold",heavy,"Workshop");
+        row(7,"Phantom Step","Shift",true,"");
+        row(8,"Soul Mend","R   /   50 energy",true,"");
+        row(9,"Chronobell","F",bell,"Old Courtyard");
+        row(10,smith?"Ferrin  /  Lightning":"Thunderfall  /  Lightning",smith?"3   /   K":"2   /   K",heavy,"Service Stairs");
+        row(11,"Air dash","Jump + Q",dash,"Keeper core");
+        row(12,"Blade plunge","In air    S + J",dive,"Boiler Walk");
+        row(13,"Ground slam","In air    Hammer + J",dive && heavy,heavy?"Boiler Walk":"Workshop");
+        DrawRectangleRounded({87,492,1101,110},.12f,6,Fade(Color{23,42,57,255},.96f));
+        text(serif,learned?"Threefold Slash":"The Gallery manual",111,524,29,gold);
+        text(ui,learned?"Press once per cut. The third hit pushes enemies back.":"Read the brass stand at the Gallery entrance with E.",111,567,20,paper);
+        if(learned){
+            int tick=game.options.reduced?0:int(game.clock*120)%192;
+            for(int i=0;i<3;i++){
+                Combat demo;demo.combo=i+1;
+                bool active=!game.options.reduced && tick/48==i;
+                demo.attack=active?48-tick%48:24;
+                float x=773+i*151.f;
+                drawPose(sheet,x,573,demo.frame(game.hero),1,active?WHITE:Fade(WHITE,.83f));
+                text(ui,i==0?"I":i==1?"II":"III",x,588,15,active?aqua:gold,.4f,.5f);
+            }
+        }
+        text(ui,"T   Techniques      /      Esc   Back",88,651,19,mist);
+        DrawRectangleRounded(Game::bookBack,.25f,6,Fade(brass,.23f));
+        text(ui,"Back",1077,648,24,paper,.6f,.5f);
     }
 
     void settings(const Game& game) const {
@@ -190,7 +251,10 @@ void main(){
         text(logo,"Settings",89,134,57,paper);
         option(game,0,"Display",game.options.fullscreen?"Borderless":"Windowed");
         option(game,1,"Reduced motion",game.options.reduced?"On":"Off");
-        option(game,2,"Back");
+        option(game,2,"Voice",TextFormat("%d%%",game.options.voice*10));
+        option(game,3,"Music",TextFormat("%d%%",game.options.music*10));
+        option(game,4,"Effects",TextFormat("%d%%",game.options.effects*10));
+        option(game,5,"Back");
         bool playing=game.previous==Screen::Pause;
         bool hammer=playing?game.ownsHammer:game.save.weapons!=0;
         bool bell=playing?game.bell:game.save.chronobell;
@@ -206,26 +270,32 @@ void main(){
         key("Move / Jump","A or D, arrows / Space");
         key("Strike / Guard or parry","J or left click / S or right click");
         key("Interact / Pause","E / Esc");
-        if(hammer)key("Blade / Thunderfall","1 / 2");
-        key(hammer?"Ember Slash / Chain Lightning":"Ember Slash","K");
+        bool smith=playing?game.restored():(game.save.discoveries&SmithBit)!=0;
+        if(smith)key(hammer?"Blade / Thunderfall / Ferrin":"Blade / Ferrin",hammer?"1 / 2 / 3":"1 / 3");
+        else if(hammer)key("Blade / Thunderfall","1 / 2");
+        key((hammer || smith)?"Ember Slash / Chain Lightning":"Ember Slash","K");
         key("Phantom Step","Shift on the ground");
         key("Soul Mend","R   /   50 energy for up to 2 HP");
         if(bell)key("Chronobell","F   /   Freeze for 5 seconds");
         if(dash)key("Air dash","Q after jumping");
-        key("Map / Read letter","Tab / L on the map");
+        key("Map / Letter / Techniques","Tab / L on the map / T");
         key("Hints / Zoom / Sound","H / Z / M");
-        key("Boss practice","F7 at title or during practice");
-        text(ui,"ENERGY",92,421,17,gold,3);
-        text(ui,"Hit +10     Perfect parry +20",92,458,20,paper);
-        text(ui,"Each full bar pays for one heal.",92,491,19,mist);
-        text(ui,"RESONANCE SHIELD",92,555,17,gold,3);
-        text(ui,"After taking damage, block one hit",92,591,19,paper);
-        text(ui,"within 6 seconds. Recharges in 20.",92,621,19,paper);
+        key("Boss practice","F7 both   /   F8 Ironspitter");
+        text(ui,"ENERGY",92,560,17,gold,3);
+        text(ui,"Hit +10    String cap +20    Parry +20",92,594,20,paper);
+        text(ui,"Each full bar pays for one heal.",92,625,19,mist);
+        text(ui,"Shield blocks one hit for 6s. Recharges in 20s.",92,660,17,mist);
     }
 
     void paint(const Game& game) const {
+        if(game.inventory){
+            if(game.screen==Screen::Map)drawMap(game,ui,serif);
+            else drawRoute(game,beasts,passages,game.fight.hammer?hammerSheet:sheet,ui,serif,silence,detail);
+            drawMaterials(game,ui,serif);
+            return;
+        }
         if(game.discovery && game.screen==Screen::Play){
-            drawRoute(game,courtyard,game.fight.hammer?hammerSheet:sheet,ui,serif,{},detail);
+            drawRoute(game,beasts,courtyard,game.fight.hammer?hammerSheet:sheet,ui,serif,{},detail);
             DrawRectangle(0,0,W,H,Fade(deep,.86f));
             clockFace({640,197},89,1);
             bellIcon({640,197});
@@ -237,13 +307,14 @@ void main(){
             return;
         }
         if(game.screen==Screen::Lift || game.screen==Screen::Finale){
-            ending(game,opening.city,game.fight.hammer?hammerSheet:sheet,ui,serif);
+            ending(game,beasts,opening.city,game.fight.hammer?hammerSheet:sheet,ui,serif);
             return;
         }
         if(game.screen==Screen::Intro){
             opening.draw(game,logo,serif,ui,title,courtyard,sheet);
             return;
         }
+        if(game.screen==Screen::Techniques){techniques(game);return;}
         if(game.screen==Screen::Map){drawMap(game,ui,serif);return;}
         if(game.screen==Screen::Letter){
             opening.letter(ui,true);
@@ -252,7 +323,10 @@ void main(){
         bool inWorld=game.screen==Screen::Play || game.screen==Screen::Pause ||
                      (game.screen==Screen::Settings && game.previous==Screen::Pause);
         if(inWorld){
-            drawRoute(game,game.hero.room>=Pump?pump:game.hero.room==Gallery?opening.city:courtyard,game.fight.hammer?hammerSheet:sheet,ui,serif,silence,detail);
+            Room room=game.hero.room;
+            auto backdrop=sideRoom(room)?passages:isDescent(room)?descent:
+                room==Pump?pump:room==Gallery?opening.city:courtyard;
+            drawRoute(game,beasts,backdrop,game.fight.hammer?hammerSheet:sheet,ui,serif,silence,detail);
             if(game.screen!=Screen::Play) DrawRectangle(0,0,W,H,Fade(deep,.47f));
         } else backdrop(game);
         if(game.screen!=Screen::Title && game.screen!=Screen::Play){
@@ -261,6 +335,7 @@ void main(){
             DrawRectangleGradientH(0,0,740,H,Fade(deep,.87f),Fade(deep,0));
         }
         switch(game.screen) {
+        case Screen::Techniques:break;
         case Screen::Title:menuTitle(game);break;
         case Screen::Settings:settings(game);break;
         case Screen::Replace:
@@ -275,20 +350,29 @@ void main(){
             text(logo,"Paused",91,209,60,paper);
             option(game,0,"Resume");
             option(game,1,"Settings");
-            option(game,2,"Return to Title");
-            text(ui,game.writable?"Returning saves your progress.":"Playing without saving.",96,532,20,mist);
+            option(game,2,"Techniques");
+            option(game,3,"Return to Title");
+            text(ui,game.writable?"Returning saves your progress.":"Playing without saving.",96,561,20,mist);
             break;
         case Screen::Play:
             if(game.objectiveTime>0) opening.objectives(serif,ui,std::min(1.f,game.objectiveTime*2));
             DrawRectangleRounded(pauseButton,.25f,8,Fade(deep,.83f));
             for(int x:{1215,1227}) DrawRectangle(x,37,5,18,paper);
             if(game.help) {
-                text(ui,"A/D  Move     Space  Jump     J  Strike     S  Guard     E  Use     Tab  Map     Esc  Pause     H  Hide hints",640,706,16,mist,.25f,.5f);
+                text(ui,"A/D  Move     Space  Jump     J  Strike     S  Guard     E  Use     Tab  Map     T  Techniques     Esc  Pause     H  Hide hints",640,706,16,mist,.25f,.5f);
             }
             break;
         }
+        if(!game.voicePaused() && game.voice.current>=0){
+            const char* words=Dialogue::words[game.voice.current];
+            float w=MeasureTextEx(ui,words,22,0).x+176;
+            DrawRectangleRounded({640-w/2,544,w,41},.26f,6,Fade(deep,.96f));
+            text(ui,"ARKAEON",660-w/2,564,17,aqua,2);
+            text(ui,words,790-w/2,564,22,paper);
+        }
         if(game.toastTime>0){
-            DrawRectangle(350,15,580,48,Fade(deep,.96f));
+            float w=std::max(580.f,MeasureTextEx(ui,game.toast.c_str(),21,0).x+36);
+            DrawRectangleRec({640-w/2,15,w,48},Fade(deep,.96f));
             text(ui,game.toast.c_str(),640,39,21,gold,0,.5f);
         }
     }

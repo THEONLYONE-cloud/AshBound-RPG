@@ -5,30 +5,40 @@ class IntroAudio {
     float last=-1;
     bool paused=false;
 public:
+#ifdef TEST_BUILD
+    int activeClip()const{return last<0?0:clip;}
+    bool looping()const{return stream.looping;}
+    bool suspended()const{return paused;}
+#endif
     void sync(const Game& game,bool focused){
+        bool menu=game.screen==Screen::Title ||
+            (game.screen==Screen::Settings && game.previous==Screen::Title) ||
+            (game.screen==Screen::Techniques && game.bookFrom==Screen::Title);
         bool lift=game.screen==Screen::Lift;
-        float position=lift?game.liftTime:game.introTime;
-        if(!lift && game.screen!=Screen::Intro){
+        int wanted=menu?120:lift?109:game.screen==Screen::Intro?107:0;
+        float position=menu?0.f:lift?game.liftTime:game.introTime;
+        float volume=game.muted?0.f:menu?.05f*game.options.music:.075f*(lift?game.options.voice:game.options.music);
+        if(clip!=wanted){
             if(last>=0 && stream.ctxData) StopMusicStream(stream);
             last=-1;
             paused=false;
-            return;
         }
+        if(!wanted)return;
         if(last<0){
             if(!IsAudioDeviceReady()) InitAudioDevice();
             if(!IsAudioDeviceReady()) return;
-            if(clip!=(lift?109:107)){
+            if(clip!=wanted){
                 if(stream.ctxData)UnloadMusicStream(stream);
-                stream={};clip=lift?109:107;
+                stream={};clip=wanted;
             }
             if(!stream.ctxData){
                 int length=0;
                 auto data=resource(clip,&length);
                 stream=LoadMusicStreamFromMemory(".wav",data,length);
                 if(!IsMusicValid(stream)) return;
-                stream.looping=false;
+                stream.looping=menu;
             }
-            SetMusicVolume(stream,game.muted?0.f:.75f);
+            SetMusicVolume(stream,volume);
             PlayMusicStream(stream);
             last=0;
         }
@@ -40,7 +50,7 @@ public:
         if(paused) ResumeMusicStream(stream);
         paused=false;
         if(position-last>.25f) SeekMusicStream(stream,position);
-        SetMusicVolume(stream,game.muted?0.f:.75f);
+        SetMusicVolume(stream,volume);
         UpdateMusicStream(stream);
         last=position;
     }
@@ -212,7 +222,7 @@ struct Opening {
             entry.zoom=1.35f;
             entry.worldTime=seconds;
             entry.camera(true);
-            drawRoute(entry,bg,atlas,ui,serif);
+            drawRoute(entry,{},bg,atlas,ui,serif);
             objectives(serif,ui,motion?ease((seconds-.8f)/.65f):1);
             fade=1-ease((t-24)/.5f);
         }

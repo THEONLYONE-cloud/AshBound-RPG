@@ -2,6 +2,7 @@
 constexpr Color aqua{144,246,225,255};
 #include "battleArt.hpp"
 #include "keeperArt.hpp"
+#include "environment.hpp"
 inline void masonry(Block b,bool powered){
     constexpr Color stone{32,48,63,255}, trim{127,93,63,255};
     DrawRectangleRec({b.x,b.y,b.w,b.h},deep);
@@ -100,39 +101,38 @@ inline void bellIcon(Vector2 p){
     diamond(p.x,p.y+11,3,aqua);
     diamond(p.x,p.y-2,4,deep);
 }
-inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,Font serif,Shader silence={},Shader detail={}){
+inline void drawRoute(const Game& g,const Texture2D (&beasts)[4],Texture2D backdrop,Texture2D atlas,Font ui,Font serif,Shader silence={},Shader detail={}){
     bool stop=g.fight.stopped>0;
     if(stop && silence.id)BeginShaderMode(silence);
     const Runner& h=g.hero;
     Room room=h.room;
     bool powered=h.hasCore;
     float t=g.options.reduced?0:g.worldTime;
-    // Use the upper aqueduct painting so the old, continuous floor cannot mask a pit.
-    float sourceH=backdrop.height*(room==Court?.702f:.91f);
-    float sx=std::clamp((g.cameraX-extent(room)*.5f)*.13f,-backdrop.width*.06f,backdrop.width*.06f);
-    Rectangle src={backdrop.width*.06f+sx,0,backdrop.width*.88f,sourceH};
-    DrawTexturePro(backdrop,src,{0,0,W,H},{},0,room==Gallery?Color{149,188,222,255}:WHITE);
-    if(room==Gallery)DrawRectangleGradientV(0,0,W,H,{216,244,255,105},{90,148,172,151});
-    if(room>=Stairs){
-        DrawRectangleGradientV(0,0,W,H,{177,84,18,74},{30,13,18,139});
-        for(int i=0;i<24;i++){
-            float u=fmodf(t*.17f+i*.31f,1.f);
-            DrawCircleGradient({100.f+385*(i%4)+27*sinf(i+u*5),610-540*u},40+88*u,
-                Fade(gold,.19f*(1-u)),Fade(brass,0));
-        }
-    }
-    if(!g.options.reduced)for(int i=0;i<125;i++){
-        float phase=i*73.57f;
-        float speed=room>=Pump?-33.f:348.f;
-        float y=fmodf(phase+t*speed,760);
-        if(y<0)y+=760;
-        float x=fmodf(i*111.f+sinf(t+i)*4+1280-g.cameraX*.2f,1280);
-        if(room>=Pump) DrawCircleV({x,y},1.2f,Fade(gold,.55f));
-        else DrawLineV({x,y},{x-3,y+11},{229,246,255,94});
-    }
+    scenery::background(g,backdrop,t);
     Camera2D cam={{640,360},{g.cameraX,g.cameraY},0,g.zoom+((g.zoom==1?.8f:.87f)-g.zoom)*g.arenaView};
     BeginMode2D(cam);
+    if(!isDescent(room))scenery::fixtures(g,t);
     for(auto b:terrain(room)) masonry(b,powered);
+    auto sign=[&](float x,float y,const char* title,bool lit){
+        bool close=g.beside(x,y);
+        Color c=lit?aqua:gold;
+        DrawRectangle(int(x)-20,int(y)-50,40,50,deep);
+        DrawRectangleLinesEx({x-20,y-50,40,50},2,brass);
+        diamond(x,y-27,10,c);
+        diamond(x,y-27,5,deep);
+        std::string s=(close?"[E]  ":"")+std::string(title);
+        float width=MeasureTextEx(ui,s.c_str(),16,.3f).x+22;
+        float labelY=y-((room==Boilers || room==Valve)?61:77);
+        DrawRectangleRounded({x-width/2,labelY-13,width,26},.2f,5,Fade(deep,.96f));
+        text(ui,s.c_str(),x,labelY,16,close?paper:c,.3f,.5f);
+    };
+    for(auto& b:branches)if(b.parent==room && g.branchReady(b))
+        sign(float(b.x),float(b.y),g.discovered(b.room)?names[b.room]:b.clue,g.discovered(b.room));
+    if(room==Court){
+        if(g.fight.pipes>=2)sign(revisit.x,revisit.y,revisit.label,true);
+        for(int i=-3;i<=3;i++)DrawRectangle(int(tower.x)+i*14,54,5,146,brass);
+        sign(tower.x,tower.y,"Bell Tower   /   Locked",false);
+    }
     if(powered){
         auto pipe=[&](Vector2 a,Vector2 b){
             DrawLineEx(a,b,8,deep);DrawLineEx(a,b,3,aqua);
@@ -148,7 +148,7 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
             for(auto b:terrain(Court))if(b.oneWay)pipe({b.x,b.y+7},{b.x+b.w,b.y+7});
         }else if(room==Gallery){
             pipe({355,464},{GapLeft,464});
-            pipe({GapRight,464},{1510,464});
+            pipe({GapRight,464},{LiftX,464});
         }
     }
     if(room==Court){
@@ -171,8 +171,13 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
             DrawCircleV({x,326},20,deep);
             DrawCircleV({x,326},16,brass);
             DrawCircleV({x,326},13,Color{30,62,64,255});
-            DrawLineEx({x,326},{x+(powered?7.f:-7.f),317},2,paper);
+            float needle=(powered?7.f:-7.f)+2.4f*sinf(t*2+x);
+            DrawLineEx({x,326},{x+needle,317},2,paper);
         }
+    }
+    if(room==Court && g.voice.current==Dialogue::Bell && !g.options.reduced && !g.fight.stopped){
+        float u=1-g.voice.remaining*1000/Dialogue::ms[Dialogue::Bell];
+        DrawRing({h.x,h.feet()-32},38+54*u,40+54*u,0,360,48,Fade(aqua,.6f*(1-u)));
     }
     if(room==Court && g.bellVisible()){
         Vector2 p{Game::BellX,479+3*sinf(t*3)};
@@ -219,30 +224,47 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
             text(ui,"E   Lamp",1300,251,18,paper,.5f,.5f);
         }
     }
-    if(room>=Stairs){
+    if(isDescent(room)){
         auto& f=g.fight;
         float end=sites[room][1].x, base=sites[room][1].y;
         for(int i=0;i<2;i++){
             int y=187+i*19;
-            DrawRectangle(0,y,1680,16,deep);
-            DrawRectangle(0,y+3,1680,10,brass);
-            DrawRectangle(0,y+4,1680,2,gold);
-            for(int x=42;x<1680;x+=135)DrawRectangle(x,y-2,9,20,deep);
+            DrawRectangle(0,y,int(extent(room)),16,deep);
+            DrawRectangle(0,y+3,int(extent(room)),10,brass);
+            DrawRectangle(0,y+4,int(extent(room)),2,gold);
+            for(int x=42;x<int(extent(room));x+=135)DrawRectangle(x,y-2,9,20,deep);
         }
+        scenery::fixtures(g,t);
         pipeMark(334,205,false);
         pipeMark(end,base-98,!f.sealed(room));
         if(f.sealed(room)){
             for(int j=0;j<11;j++)diamond(1109,441-20*j,5,gold);
             if(!f.delay){
-                if(f.worker.hp)drawCrawler(f,t,true,true);
-                if(f.spirit)drawWisp(f,t,true);
+                if(f.worker.hp){
+                    if(f.kind()==Combat::CrawlerKind)drawCrawler(f,t,true,true);
+                    else drawBeast(beasts,f,f.kind(),t);
+                }
+                if(f.hasSpore() && f.spirit)drawBeast(beasts,f,Combat::Gloamspore,t);
+                else
+                if(f.spirit)drawWisp(f,t,true,g.options.reduced);
             }
         }
     }
     if(room==Gallery){
         auto& f=g.fight;
+        if(!f.trained){
+            DrawRectangle(261,464,8,51,brass);
+            DrawRectangle(245,506,40,9,deep);
+            DrawRectangle(241,449,48,25,deep);
+            DrawRectangleLinesEx({241,449,48,25},2,gold);
+            DrawLineEx({265,451},{265,472},2,brass);
+            for(int x:{247,270})for(int i=0;i<3;i++)DrawRectangle(x,455+5*i,12,2,paper);
+            diamond(265,435,7,aqua);
+            DrawRectangleRounded({185,391,160,31},.25f,6,Fade(deep,.96f));
+            text(ui,g.atManual()?"E   Learn technique":"Training manual",265,406,17,gold,.3f,.5f);
+        }
         drawCrawler(f,t,true);
-        if(f.span()==1)drawWisp(f,t);
+        if(f.span()==1)drawWisp(f,t,false,g.options.reduced);
         if(f.span()<2){
             for(int i=0;i<10;i++)diamond(664,440-21*i,5,brass);
             DrawLineEx({664,450},{664,243},2,gold);
@@ -264,10 +286,10 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
         auto p=sites[room][j];
         bool near=g.nearby()==j;
         const char* name=p.label;
-        if(room==Pump && j && g.keeper.hp)continue;
+        if(g.fight.smith || (room==Pump && j && g.keeper.hp))continue;
         if(room==Gallery && j && powered)name=g.completed?"Replay message":"Board lift";
-        if(room==Court && !j && !g.shortcut())name="Service stairs";
-        if(room>=Stairs && j && g.fight.sealed(room))name="Locked";
+        if(room==Court && !j && !g.shortcut())name=g.stairsOpen()?"Service Stairs":"Locked  /  Gallery first";
+        if(isDescent(room) && j && g.fight.sealed(room))name="Locked";
         if(room==Valve && j){
             DrawRectangle(int(p.x)-7,int(p.y)-60,14,60,deep);
             DrawRing({p.x,p.y-54},27,34,0,360,36,gold);
@@ -289,14 +311,59 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
         DrawRectangleRounded({p.x-w/2,p.y-156,w,27},.25f,6,Fade(deep,.91f));
         text(ui,label.c_str(),p.x,p.y-143,17,near?gold:paper,.4f,.5f);
     }
+    if(g.fight.smith)drawSmith(beasts,g.fight,t);
+    else if(room==Forge){
+        float x=anvil.x,y=anvil.y;
+        Color edge=g.restored()?aqua:gold;
+        DrawCircleGradient({x,y-31},77,Fade(edge,.28f),Fade(edge,0));
+        DrawRectangle(int(x)-24,int(y)-38,48,38,deep);
+        DrawRectangle(int(x)-38,int(y)-11,76,11,brass);
+        DrawTriangle({x-65,y-54},{x-27,y-34},{x-27,y-54},brass);
+        DrawRectangle(int(x)-31,int(y)-54,73,20,deep);
+        DrawRectangle(int(x)-64,int(y)-55,107,5,edge);
+        diamond(x,y-31,10,edge);diamond(x,y-31,6,deep);
+        DrawRectangleRounded({x-96,y-124,192,28},.3f,5,Fade(deep,.95f));
+        text(ui,g.atForge()?"[E]   Inspect forge":g.restored()?"Restored forge":"Dormant forge",x,y-110,17,edge,.3f,.5f);
+    }
+    if(auto c=cacheFor(room)){
+        float x=c->site.x,y=c->site.y;
+        bool taken=g.claimed(*c), locked=g.guarded(*c), close=g.beside(x,y);
+        Color tint=locked?mist:taken?aqua:room==Chapel?Color{255,129,69,255}:room==Vault?aqua:paper;
+        float cy=y-106+(taken?0:4*sinf(t*3));
+        DrawCircleGradient({x,cy},58,Fade(tint,taken?.16f:.42f),Fade(tint,0));
+        for(int i=0;i<3;i++){
+            DrawRectangle(int(x)-26+6*i,int(y)-9*(i+1),52-12*i,9,deep);
+            DrawRectangle(int(x)-26+6*i,int(y)-9*(i+1),52-12*i,2,brass);
+        }
+        // The split bell is the maker's mark shared by both clues.
+        DrawRing({x,cy},22,24,0,360,36,brass);
+        DrawRing({x,cy},10,13,180,360,20,tint);
+        DrawRectangle(int(x)-13,int(cy),26,6,tint);
+        DrawRectangle(int(x)-16,int(cy)+6,32,3,tint);
+        DrawLineEx({x+3,cy-13},{x-3,cy+9},3,deep);
+        diamond(x,cy+11,4,gold);
+        if(!taken && !locked)for(int i=0;i<5;i++){
+            float a=t*1.5f+i*2*PI/5;
+            diamond(x+30*cosf(a),cy+30*sinf(a),3,tint);
+        }
+        const char* title=locked?"Tidejaw seal":!taken?c->site.label:
+            room==Canal?"Sluice to entrance":room==Chapel?"Repair note":"Maker's stamp";
+        std::string label=std::string(close?"[E]  ":"")+title;
+        float w=MeasureTextEx(ui,label.c_str(),16,.3f).x+18;
+        float labelX=x-(room==Chapel?0.f:28.f);
+        DrawRectangleRounded({labelX-w/2,y-171,w,26},.25f,5,Fade(deep,.95f));
+        text(ui,label.c_str(),labelX,y-158,16,tint,.3f,.5f);
+    }
+    if(room==Canal && g.fight.worker.hp)drawBeast(beasts,g.fight,Combat::Tidejaw,t);
     if(stop){
         if(silence.id)EndShaderMode();
         clockFace({h.x,h.feet()-33},64,g.options.reduced?1.f:g.fight.stopped/600.f);
     }
     if(h.grounded)DrawEllipse(int(h.x),int(h.feet()),16,3,Fade(BLACK,.55f));
     if(!g.options.reduced)for(auto e:h.echoes)if(e.life>0)
-        drawPose(atlas,e.x,Ground-e.height,e.frame,e.facing,Fade(SKYBLUE,e.life*2));
-    if(powered)for(int s:{-1,1}){
+        if(g.fight.ferrin)drawFerrin(beasts,12,e.x,Ground-e.height,e.facing,Fade(SKYBLUE,e.life*2));
+        else drawPose(atlas,e.x,Ground-e.height,e.frame,e.facing,Fade(SKYBLUE,e.life*2));
+    if(powered && !g.fight.ferrin)for(int s:{-1,1}){
         Vector2 a{h.x-8*h.facing,h.feet()-41};
         float speed=std::min(1.f,std::abs(h.vx)/240.f);
         float wave=g.options.reduced?0:(3+3*speed)*sinf(t*(7+4*speed)+s);
@@ -305,7 +372,9 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
     float kick=!g.options.reduced && g.fight.hammer && g.fight.hit && g.fight.attack?
         std::min(5,g.fight.freeze)*.85f:0;
     if(detail.id)BeginShaderMode(detail);
-    drawPose(atlas,h.x-kick*h.facing,h.feet()-kick*.4f,g.screen==Screen::Intro?h.pose():g.fight.frame(h),h.facing,
+    if(g.fight.ferrin && g.screen!=Screen::Intro)
+        drawFerrin(beasts,ferrinPose(g.fight,h),h.x-kick*h.facing,h.feet(),h.facing);
+    else drawPose(atlas,h.x-kick*h.facing,h.feet()-kick*.4f,g.screen==Screen::Intro?h.pose():g.fight.frame(h),h.facing,
         g.fight.hurt?Color{255,140,138,255}:WHITE);
     if(detail.id)EndShaderMode();
     if(g.screen!=Screen::Intro){
@@ -342,6 +411,15 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
         drawStrike(f,h,g.options.reduced);
     }
     EndMode2D();
+    if(g.fight.smith){
+        auto& f=g.fight;
+        DrawRectangleRounded({455,14,370,78},.25f,6,Fade(deep,.94f));
+        text(ui,TextFormat("FERRIN    /    %d HP",f.worker.hp),640,34,18,gold,2,.5f);
+        DrawRectangle(480,50,320*f.worker.hp/Combat::SmithLife,6,ORANGE);
+        const char* hint=f.worker.action==Action::Turning?"Recovering   /   Strike":
+            f.pattern==0?"Sweep   /   Guard":f.pattern==1?"Slam   /   Jump":"Sparks   /   Jump";
+        text(ui,hint,640,72,17,paper,0,.5f);
+    }
     if(g.screen==Screen::Intro)return;
     DrawRectangleGradientV(0,574,W,146,Fade(deep,0),Fade(deep,.93f));
     if(g.objectiveTime<=0){
@@ -351,7 +429,7 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
     }
     combatHUD(g,ui,serif);
     keeperHUD(g,ui);
-    if(g.practice)text(ui,"Practice   /   F7 retry",33,114,19,gold);
+    if(g.practice)text(ui,g.keeper.gunner?"Practice   /   F8 retry":"Practice   /   F7 retry",33,114,19,gold);
     const auto& f=g.fight;
     DrawRectangleRounded({949,22,232,49},.22f,6,Fade(deep,.94f));
     DrawLineEx({965,58},{985,35},4,gold);
@@ -362,8 +440,8 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
         DrawLineEx({967,44},{979,54},3,gold);
         DrawLineEx({974,48},{989,31},4,paper);
     }
-    text(ui,f.hammer?"Thunderfall":"Bellrunner's Blade",1004,46,18,paper);
-    if(g.ownsHammer)text(ui,f.hammer?"2":"1",1168,46,17,gold,0,1);
+    text(ui,f.ferrin?"Ferrin":f.hammer?"Thunderfall":f.reinforced?"Reinforced Blade":"Bellrunner's Blade",1004,46,18,paper);
+    if(g.ownsHammer || g.restored())text(ui,f.ferrin?"3":f.hammer?"2":"1",1168,46,17,gold,0,1);
 
     int slots=4+int(g.bell)+int(powered);
     float x=640-slots*101.f;
@@ -395,7 +473,7 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
     if(g.bell)card("F","Chronobell",stop?TextFormat("Frozen %.1fs",f.stopped/120.f):timeText(g.recharge),
         stop?f.stopped:g.recharge,stop?600:3600,stop);
     if(powered)card("Q","Air dash",!h.canDash?"Land to refill":h.grounded?"Jump first":"Ready",!h.canDash || h.grounded,1);
-    if(room>=Stairs && g.nearby()==1 && !g.fight.sealed(room)){
+    if(isDescent(room) && g.nearby()==1 && !g.fight.sealed(room) && !g.lockCleared()){
         DrawRectangleRounded({355,123,570,148},.16f,8,Fade(deep,.96f));
         text(ui,TextFormat("PRESSURE LOCK     %d / %d",g.turns,g.required()),640,151,19,gold,2,.5f);
         DrawRectangle(390,179,500,23,Color{43,68,79,255});
@@ -409,21 +487,143 @@ inline void drawRoute(const Game& g,Texture2D backdrop,Texture2D atlas,Font ui,F
     }
 }
 
+inline void drawDistrict(const Game& g,Font ui,Font serif){
+    auto link=[&](Vector2 a,Vector2 b,Color c){DrawLineEx(a,b,3,c);};
+    for(int i=0;i<5;i++)link({425,161+78.f*i},{425,239+78.f*i},i==1 && !g.stairsOpen()?mist:brass);
+    link({425,551},{683,551},brass);
+    for(int i=7;i<RoomCount;i++){
+        auto b=g.districtBox(i);
+        if(g.discovered(g.districtRooms[i]))link({278,b.y+28},{313,b.y+28},aqua);
+    }
+    if(g.shortcut()){
+        link({537,239},{683,239},aqua);
+        link({683,239},{683,523},aqua);
+        text(ui,"Lamp shortcut",674,401,16,aqua,.3f,1);
+    }
+    if(g.discoveries&TowerBit){
+        link({537,239},{561,239},brass);
+        link({561,239},{561,161},brass);
+        text(ui,"Bell Tower  /  Locked",578,161,18,gold);
+    }
+    for(int i=0;i<RoomCount;i++){
+        Room r=g.districtRooms[i];
+        bool known=g.discovered(r), active=g.hero.room==r, focus=i==g.districtIndex;
+        auto b=g.districtBox(i);
+        Color c=focus?gold:active?aqua:known?paper:mist;
+        DrawRectangleRec(b,focus?Color{45,58,63,255}:deep);
+        DrawRectangleLinesEx(b,focus?2:1,Fade(c,focus?1.f:.56f));
+        if(auto cache=cacheFor(r);known && cache){
+            diamond(b.x+211,b.y+10,6,g.claimed(*cache)?aqua:gold);
+            if(!g.claimed(*cache))diamond(b.x+211,b.y+10,3,deep);
+        }
+        if(active)diamond(b.x+15,b.y+27,6,aqua);
+        text(ui,!known && sideRoom(r)?"?   Undiscovered":names[r],b.x+115,b.y+28,19,c,.3f,.5f);
+    }
+    Room r=g.districtRooms[g.districtIndex];
+    bool hidden=sideRoom(r) && !g.discovered(r);
+    text(ui,"ROUTE GUIDE",849,157,16,gold,3);
+    text(serif,hidden?"Hidden passage":names[r],849,207,30,paper);
+    if(hidden){
+        text(ui,"Follow the clues in each room.",849,272,19,mist);
+    }else{
+        auto X=[r](float x){return 850+354*x/extent(r);};
+        auto Y=[](float y){return 391+(y-530)*.32f;};
+        for(auto b:terrain(r))if(b.y){
+            float x=X(b.x),y=Y(b.y),w=X(b.x+b.w)-x;
+            DrawRectangleRec({x,y,w,b.oneWay?5.f:410-y},Fade(aqua,.21f));
+            link({x,y},{x+w,y},aqua);
+        }
+        for(auto& d:sites[r])diamond(X(d.x),Y(d.y)-8,5,gold);
+        if(auto cache=cacheFor(r)){
+            bool done=g.claimed(*cache);
+            Color tint=done?aqua:gold;
+            diamond(X(cache->site.x),Y(cache->site.y)-9,6,tint);
+            text(ui,TextFormat("%s   /   %s",cache->site.label,done?"Claimed":g.guarded(*cache)?"Guarded":"Unclaimed"),849,536,18,tint);
+            if(r==Canal)text(ui,g.guarded(*cache)?"Tidejaw active":done?"Tidejaw cleared   /   Sluice open":"Tidejaw cleared",849,570,17,mist);
+        }
+        if(r==g.hero.room)diamond(X(g.hero.x),Y(g.hero.feet())-17,7,paper);
+        text(ui,r==g.hero.room?"YOU ARE HERE":g.discovered(r)?"EXPLORED":"UNEXPLORED",849,253,16,aqua,2);
+        text(ui,"ROUTE",849,458,15,gold,2);
+        const char* guide=sideRoom(r)?TextFormat("Both exits to %s",names[entrance(r).parent]):
+            isDescent(r)?TextFormat("Waves cleared   %d / 2",std::clamp(g.fight.pipes-2*(r-Stairs),0,2)):
+            r==Court?(g.stairsOpen()?"Service Stairs open":"Visit the Gallery first"):
+            r==Gallery?(g.hero.hasCore?"Dash across the span":"Inspect the broken span"):
+            g.shortcut()?"Lamp shortcut open":"Reach the valve";
+        text(ui,guide,849,494,19,paper);
+        for(auto& b:branches)if(b.parent==r && (g.discovered(b.room)||g.branchReady(b)))
+            text(ui,TextFormat("Branch    /    %s",g.discovered(b.room)?names[b.room]:b.clue),849,539,18,g.discovered(b.room)?aqua:gold);
+    }
+    if(g.fight.lamp){
+        diamond(68,616,6,aqua);
+        text(ui,g.shortcut()?"Courtyard lamp   /   Pump shortcut active":"Courtyard lamp   /   Checkpoint active",86,616,17,aqua);
+    }
+    text(ui,"Left / Right   Change view      Up / Down   Inspect",58,667,18,mist);
+    text(ui,"L   Mira's letter",975,667,19,gold,.3f,.5f);
+    text(ui,"Tab   Close",1171,667,19,paper,.3f,.5f);
+}
+inline void drawMaterials(const Game& g,Font ui,Font serif){
+    bool forged=g.fight.reinforced, station=g.screen==Screen::Play;
+    DrawRectangle(0,0,W,H,Fade(deep,.83f));
+    DrawRectangleGradientV(170,102,940,516,{25,43,56,255},deep);
+    DrawRectangleLinesEx({170,102,940,516},2,brass);
+    text(ui,"BLACKSMITH'S RUINS",220,150,17,gold,3);
+    text(serif,"Materials",220,206,39,paper);
+    text(serif,"Reinforced Blade",645,206,39,forged?aqua:paper);
+    DrawLineEx({598,179},{598,511},1,brass);
+    auto stock=[&](int i,const char* name,int n,Color c){
+        int y=276+i*51;
+        diamond(231,y,8,n?c:mist);
+        text(ui,name,255,y,21,n?paper:mist);
+        text(ui,TextFormat("%d",n),539,y,23,n?c:mist,0,1);
+    };
+    stock(0,"Brass Shards",g.brassStock(),gold);
+    stock(1,"Resonant Steel",g.steelStock(),aqua);
+    stock(2,"Chrono Fragment",g.claimed(*cacheFor(Vault)),aqua);
+    stock(3,"Emberstone",g.claimed(*cacheFor(Chapel)),ORANGE);
+    stock(4,"Ancient Bell Core",g.restored(),gold);
+    text(ui,"THREEFOLD SLASH",645,269,16,gold,2);
+    text(ui,"1 + 1 + 3   /   5 damage",645,309,25,aqua);
+    text(ui,"Only the third blade hit gains +1.",645,349,19,paper);
+    if(!forged){
+        auto cost=[&](int y,const char* name,int have,int need){
+            text(ui,name,645,y,20,paper);
+            text(ui,TextFormat("%d / %d",have,need),1048,y,20,have>=need?aqua:gold,0,1);
+        };
+        cost(411,"Brass Shards",g.brassStock(),BladeBrass);
+        cost(452,"Resonant Steel",g.steelStock(),BladeSteel);
+    }
+    DrawLineEx({220,518},{1058,518},1,brass);
+    const char* status=forged?"Upgrade complete":g.forgeFailed?"Save failed. Nothing spent. Enter to retry.":
+        !g.restored()?(station?"Enter   Challenge Ferrin, the Hollow Smith":"Defeat the Hollow Smith to restore the forge."):
+        !g.fight.ferrin?"Select Ferrin with 3 to forge Arkaeon's blade.":
+        !station?"Visit the anvil in Blacksmith's Ruins.":g.canForge()?"Enter   Spend 6 brass and 1 steel to reinforce":"Gather the missing materials.";
+    text(ui,status,220,566,21,forged?aqua:gold);
+    text(ui,"Esc   Close",1058,566,19,paper,0,1);
+}
 inline void drawMap(const Game& g,Font ui,Font serif){
     DrawRectangleGradientV(0,0,W,H,{17,37,52,255},{6,14,28,255});
     text(ui,"NEVERMORE     /     DISTRICT  01",60,35,16,gold,3);
     text(serif,"Old Courtyard District",58,81,44,paper);
-    text(ui,g.fight.hammer?"THUNDERFALL":"BELLRUNNER'S BLADE",1215,35,17,gold,2,1);
+    text(ui,g.fight.ferrin?"FERRIN":g.fight.hammer?"THUNDERFALL":g.fight.reinforced?"REINFORCED BLADE":"BELLRUNNER'S BLADE",1215,35,17,gold,2,1);
     text(ui,TextFormat("Energy %d / 100%s%s",g.fight.energy,g.bell?"    /    Chronobell":"",g.hero.hasCore?"    /    Air dash":""),1215,76,19,mist,.5f,1);
     DrawLineEx({60,110},{1220,110},1,brass);
+    if(!g.practice)text(ui,"I   Materials & recipes",636,27,18,aqua,.5f,.5f);
+    DrawRectangleRounded(Game::mapToggle,.25f,6,Fade(brass,.21f));
+    text(ui,g.district?"<   Floor plans   >":"<   District routes   >",636,73,20,gold,.5f,.5f);
+    if(g.district){drawDistrict(g,ui,serif);return;}
     Room selected=g.rows[g.mapRow];
-    auto X=[](float x){return 96+.425f*x;};
+    auto X=[](float x){return 96+714*x/extent(Court);};
+    auto GX=[](float x){return 96+714*x/extent(Gallery);};
     for(int i=0;i<3;i++){
         Room r=g.rows[i];
-        if(r==Pump && !g.shortcut())r=g.hero.room>=Stairs?g.hero.room:Room(Stairs+std::min(3,g.fight.pipes/2));
+        if(r==Pump){
+            Room parent=sideRoom(g.hero.room)?entrance(g.hero.room).parent:g.hero.room;
+            if(isDescent(parent))r=parent;
+            else if(!g.shortcut())r=Room(Stairs+std::min(3,g.fight.pipes/2));
+        }
         Rectangle box=g.mapBox(i);
         auto X=[r](float x){return 96+714*x/extent(r);};
-        bool focus=g.rows[i]==selected, known=g.visited&(1<<g.rows[i]);
+        bool focus=g.rows[i]==selected, known=g.discovered(r);
         Color ink=focus?gold:known?aqua:mist;
         DrawRectangleRec(box,focus?Color{27,55,68,255}:Color{14,30,45,255});
         DrawRectangleLinesEx(box,focus?2:1,focus?gold:Fade(mist,.36f));
@@ -447,8 +647,8 @@ inline void drawMap(const Game& g,Font ui,Font serif){
             DrawRectangleLinesEx({x-6,y-19,12,19},2,ink);
             text(ui,label,x+(j?-12:12),y-12,16,paper,.4f,j?1:0);
         };
-        door(0,r==Court?"Pump":"Court");
-        door(1,r==Gallery?"Lift":r==Court?"Gallery":r==Valve?"Valve":r>=Stairs?"Next":g.keeper.hp?"Keeper":"Core");
+        door(0,r==Court?(g.shortcut()?"Pump":g.stairsOpen()?"Stairs":"Locked"):"Court");
+        door(1,r==Gallery?"Lift":r==Court?"Gallery":r==Valve?"Valve":isDescent(r)?"Next":g.keeper.hp?(g.keeper.gunner?"Ironspitter":"Keeper"):"Core");
         if(r==Court){
             diamond(X(LampX),base-9,7,g.fight.lamp?aqua:brass);
             text(ui,"Lamp",X(LampX)+12,base-10,15,paper);
@@ -465,6 +665,8 @@ inline void drawMap(const Game& g,Font ui,Font serif){
             diamond(X(295),Y(r==Court?523:379)-16,8,gold);
             text(ui,"Workshop",X(295)+12,Y(r==Court?523:379)-28,15,gold);
         }
+        for(auto& b:branches)if(b.parent==r && g.discovered(b.room))
+            diamond(X(float(b.x)),Y(float(b.y))-9,6,aqua);
         if(r==g.hero.room){
             float x=X(g.hero.x),y=std::clamp(Y(g.hero.feet())-10,top+42,base);
             DrawCircleV({x,y},11,deep);
@@ -476,7 +678,7 @@ inline void drawMap(const Game& g,Font ui,Font serif){
         float y=128+168.f*j;
         Color c=selected==Court || selected==g.rows[j*2]?gold:brass;
 
-        Vector2 a{X(j?110:1400),y+(j?132:245)},b{X(135),y+(j?284:130)};
+        Vector2 a{X(j?110:1400),y+(j?132:245)},b{j?96+714.f*135/extent(Pump):GX(135),y+(j?284:130)};
         float mid=y+161;
         if(j){
             Vector2 path[]={a,{a.x,mid},{76,mid},{76,b.y+12},{b.x,b.y+12},b};
@@ -492,11 +694,11 @@ inline void drawMap(const Game& g,Font ui,Font serif){
         diamond((a.x+b.x)/2,mid,5,c);
     }
     if(g.hero.hasCore){
-        for(auto p:{Vector2{X(810),429},Vector2{X(595),429},Vector2{X(770),393},Vector2{X(987),374},Vector2{X(1330),374},Vector2{X(135),257},Vector2{X(1510),244}})
+        for(auto p:{Vector2{X(810),429},Vector2{X(595),429},Vector2{X(770),393},Vector2{X(987),374},Vector2{X(1330),374},Vector2{GX(135),257},Vector2{GX(LiftX),244}})
             diamond(p.x,p.y,5,aqua);
         DrawLineEx({X(1400),373},{X(1400),289},3,aqua);
-        DrawLineEx({X(1400),289},{X(135),289},3,aqua);
-        DrawLineEx({X(135),289},{X(135),258},3,aqua);
+        DrawLineEx({X(1400),289},{GX(135),289},3,aqua);
+        DrawLineEx({GX(135),289},{GX(135),258},3,aqua);
     }
     if(g.shortcut()){
         DrawLineEx({X(LampX),430},{X(LampX),583},2,aqua);
@@ -513,14 +715,14 @@ inline void drawMap(const Game& g,Font ui,Font serif){
     if(selected==Court){
         line(257,"CRAWLERS",g.fight.cleared()?"Both defeated":g.fight.second?"One remaining":"Two remaining");
         line(348,"CHECKPOINT",g.fight.lamp?"Lamp lit":"Lamp unlit");
-        line(439,"ROUTE",g.bellVisible()?"Chronobell left of the lamp":g.workshop(Court)?"Workshop by the left exit":"Climb the steps to the Gallery.");
+        line(439,"ROUTE",g.bellVisible()?"Chronobell left of the lamp":g.workshop(Court)?"Workshop by the left exit":g.stairsOpen()?"Take the left exit":"Climb the steps to the Gallery.");
     }else if(selected==Gallery){
         line(257,"DEFENDERS",g.fight.span()==2?"Cleared":g.fight.span()?"Vent Wisp":"Brass Crawler and Vent Wisp");
         line(348,"BROKEN SPAN",g.hero.hasCore?"Jump, then dash with Q.":"Restore pressure at the pump.");
         line(439,"LIFT",g.completed?"Reached":"Beyond the far landing");
     }else{
         line(257,"PRESSURE CORE",g.hero.hasCore?"Online":!g.keeper.hp?"Ready to collect":"Dormant");
-        line(348,"ACCESS",g.workshop(Stairs) && !g.shortcut()?"Workshop on the service stairs":g.hero.hasCore?"Lamp > Gallery > Lift":g.shortcut()?"Lamp shortcut open":"Left of the Courtyard lamp");
+        line(348,"ACCESS",!g.stairsOpen()?"Inspect the Gallery span first":g.workshop(Stairs) && !g.shortcut()?"Workshop on the service stairs":g.hero.hasCore?"Lamp > Gallery > Lift":g.shortcut()?"Lamp shortcut open":"Left of the Courtyard lamp");
         line(439,"FOLLOW THE PIPES",TextFormat("%d / 8 waves cleared",std::min(g.fight.pipes,8)));
         for(int i=0;i<8;i++)diamond(left+10+i*33,504,7,i<g.fight.pipes?aqua:brass);
     }

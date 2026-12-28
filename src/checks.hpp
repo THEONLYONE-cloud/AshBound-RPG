@@ -36,6 +36,116 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         fs::remove(old);
         fs::remove(store.saveFile());
     }
+    {
+        Game talk(Storage{});talk.enterWorld(false);
+        talk.muted=true;
+        talk.updateVoice(.2f,0);
+        REQUIRE(talk.voice.current==Dialogue::Market);
+        {Game original=g;g=talk;snapshot("arkaeon-caption.png");g=original;}
+        talk.open(Screen::Pause);float left=talk.voice.remaining;
+        talk.updateVoice(2,0);REQUIRE(talk.voice.remaining==left);
+        talk.open(Screen::Play);talk.updateVoice(.01f,1u<<Lock);
+        REQUIRE(talk.voice.current<0);
+        talk.voice.queue(Dialogue::Market);REQUIRE(talk.voice.pending<0);
+        talk.fight.attack=14;talk.voice.queue(Dialogue::Rest,.4f);
+        talk.updateVoice(.5f,0);REQUIRE(talk.voice.pending==Dialogue::Rest);
+        talk.fight.attack=0;talk.updateVoice(.5f,0);
+        REQUIRE(talk.voice.current==Dialogue::Rest);
+        talk.open(Screen::Lift);talk.updateVoice(.01f,0);
+        REQUIRE(talk.voice.current<0);
+        talk.enterWorld(false,true);talk.updateVoice(.1f,1u<<Hurt);
+        REQUIRE(talk.voice.current<0 && talk.voice.pending<0);
+        talk.enterWorld(false);talk.spawn(Boilers,160,387);
+        talk.hero.vx=160;talk.updateVoice(.01f,1u<<Lock);
+        talk.updateVoice(.6f,0);
+        REQUIRE(talk.voice.current==Dialogue::Coat);
+        talk.updateVoice(.1f,1u<<Rush);
+        REQUIRE(talk.voice.current<0);
+        talk.hero.vx=0;
+        talk.updateVoice(1,1u<<Parry);
+        REQUIRE(talk.voice.current<0);
+        talk.updateVoice(8,1u<<Parry);
+        REQUIRE(talk.voice.current==Dialogue::Slow);
+        talk.fight.attack=24;
+        talk.updateVoice(.1f,0);
+        REQUIRE(talk.voice.current==Dialogue::Slow);
+        talk.updateVoice(9,1u<<Parry);
+        REQUIRE(talk.voice.current==Dialogue::Saw);
+        talk.updateVoice(9,1u<<Parry);
+        REQUIRE(talk.voice.current<0);
+        talk.updateVoice(26,1u<<Parry);
+        REQUIRE(talk.voice.current==Dialogue::Slow);
+        talk.fight.ferrin=true;talk.updateVoice(.1f,1u<<Break);
+        REQUIRE(talk.voice.current<0 && !talk.voice.heard);
+        talk.fight.ferrin=false;talk.fight.attack=0;talk.fight.pipes=9;
+        talk.completed=true;talk.voice=Dialogue{};
+        talk.spawn(Boilers,1410,385);talk.hero.vx=180;
+        talk.updateVoice(.6f,0);
+        REQUIRE(talk.voice.current==Dialogue::Marks && !talk.voice.heard);
+        talk.spawn(Pump,1450,387);talk.voice=Dialogue{};
+        talk.keeper.active=true;talk.keeper.time=talk.keeper.opening();
+        talk.updateVoice(.02f,1u<<Lock);REQUIRE(talk.voice.current==Dialogue::Glass);
+        talk.updateVoice(.02f,1u<<Vent);REQUIRE(talk.voice.current<0);
+        Checkpoint marked{FileState::Valid,280};marked.spoken=255;
+        REQUIRE(store.saveWorld(marked) && store.readCheckpoint().spoken==255);
+        fs::remove(store.worldFile());
+    }
+    {
+        // Fully explored campaign, with Ferrin selected and the Keeper core still on the floor.
+        Checkpoint full{FileState::Valid,2010,387,Pump,7,true,false,false,true,true,2,false,9,true,1,true,true,true};
+        Checkpoint between=full;
+        between.defeated=false;between.gunner=true;between.x=1450;
+        REQUIRE(store.saveWorld(between));
+        Game next(store);next.enterWorld(true);
+        REQUIRE(next.keeper.gunner && next.keeper.hp==Keeper::GunMax && !next.hero.hasCore);
+        next.keeper.retry();
+        REQUIRE(next.keeper.gunner && next.keeper.hp==Keeper::GunMax);
+        next.hero.x=1900;next.keeper.active=true;next.keeper.pattern=Keeper::Burst;
+        next.keeper.time=next.keeper.release()-1;
+        next.fight.stopped=12;
+        next.keeper.update(next.hero,next.fight);
+        REQUIRE(next.keeper.time==next.keeper.release()-1);
+        next.fight.stopped=0;
+        int fired=0;
+        for(int i=0;i<50;i++){
+            next.fight.sounds=0;
+            next.keeper.update(next.hero,next.fight);
+            if(next.fight.sounds&(1u<<Gunshot))++fired;
+        }
+        REQUIRE(fired==3 && next.keeper.resolved && next.fight.life<MaxLife);
+        full.discoveries=4095;full.spoken=255;
+        REQUIRE(store.saveWorld(full));
+        Game restored(store);restored.enterWorld(true);
+        REQUIRE(restored.fight.ferrin && restored.fight.reinforced && restored.ownsHammer);
+        REQUIRE(restored.brassStock()==6 && restored.steelStock()==1);
+        REQUIRE(!restored.keeper.hp && !restored.hero.hasCore && restored.nearby()==1);
+        restored.interact();
+        REQUIRE(restored.hero.hasCore && restored.voice.heard==255);
+        auto after=store.readCheckpoint();
+        REQUIRE(after.core && after.discoveries==4095 && after.spoken==255);
+        restored.enterWorld(false,true);
+        REQUIRE(!restored.record() && Storage::encode(after)==Storage::encode(store.readCheckpoint()));
+        fs::remove(store.worldFile());
+        REQUIRE(writeSafely(store.settingsFile(),"1 1\n"));
+        auto old=store.readSettings();
+        REQUIRE(old.fullscreen && old.reduced && old.voice==10 && old.music==10 && old.effects==10);
+        fs::remove(store.settingsFile());
+    }
+    {
+        Game title=g;
+        IntroAudio music;
+        music.sync(title,true);
+        if(IsAudioDeviceReady()){
+            REQUIRE(music.activeClip()==120 && music.looping());
+            title.previous=Screen::Title;title.open(Screen::Settings);
+            music.sync(title,false);REQUIRE(music.suspended());
+            music.sync(title,true);REQUIRE(!music.suspended() && music.activeClip()==120);
+            title.open(Screen::Intro);music.sync(title,true);
+            REQUIRE(music.activeClip()==107 && !music.looping());
+            title.open(Screen::Play);music.sync(title,true);REQUIRE(!music.activeClip());
+            title.open(Screen::Title);music.sync(title,true);REQUIRE(music.activeClip()==120);
+        }
+    }
     int signalBytes=0;
     auto signalData=resource(109,&signalBytes);
     REQUIRE(signalData && signalBytes>0);
@@ -60,10 +170,11 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         auto& f=crowd.fight;
         f.shield=180;f.mend=75;f.releaseRing=38;f.spark=22;f.sparkX=1900;
         f.zap({1840,350},{2020,310});f.zap({2020,310},{2130,360});
-        f.sounds=(1u<<Count)-1;
+        f.sounds=unsigned((1ull<<Count)-1);
         Effects mix;mix.sync(crowd);
         if(IsAudioDeviceReady()){
             REQUIRE(mix.playing);
+            for(auto clip:mix.speech)REQUIRE(IsSoundValid(clip));
             int count=0;
             for(auto s:mix.sound)count+=IsSoundPlaying(s);
             REQUIRE(count<=5);
@@ -72,6 +183,14 @@ static int checks(const Art& art,RenderTexture2D& canvas){
             for(auto s:mix.sound)REQUIRE(!IsSoundPlaying(s));
             crowd.muted=false;mix.sync(crowd);
             REQUIRE(!mix.suspended);
+            for(auto panel:{Screen::Settings,Screen::Letter}){
+                crowd.previous=Screen::Pause;
+                crowd.open(panel==Screen::Settings?Screen::Pause:Screen::Map);mix.sync(crowd);
+                crowd.open(panel);mix.sync(crowd);
+                REQUIRE(mix.playing && mix.suspended);
+                crowd.open(Screen::Play);mix.sync(crowd);
+                REQUIRE(mix.playing && !mix.suspended);
+            }
             crowd.keeper.active=false;mix.sync(crowd);
             REQUIRE(!mix.playing);
             crowd.keeper.active=true;
@@ -81,7 +200,408 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         ImageFlipVertical(&sample);ExportImage(sample,"keeper-effects.png");UnloadImage(sample);
     }
     if(IsAudioDeviceReady())CloseAudioDevice();
+    // Check the new sheets and timing independently of movement and damage.
+    for(auto sheet:{art.sheet,art.hammerSheet}){
+        REQUIRE(sheet.width*(sheet.id==art.sheet.id?10:9)==sheet.height*8);
+        Combat f;
+        Runner runner;
+        f.hammer=sheet.id==art.hammerSheet.id;
+        runner.vx=Speed;
+        bool poses[56]{};
+        for(int i=0;i<16;i++){
+            runner.stride=5.f*i;
+            int pose=runner.pose();
+            REQUIRE(pose>=0 && pose<56 && !poses[pose]);
+            poses[pose]=true;
+        }
+        int contacts=0, changes=0, previous=-1;
+        for(f.attack=f.hammer?80:48;f.attack>0;--f.attack){
+            int pose=f.frame(runner);
+            REQUIRE(pose>=24 && pose<56);
+            contacts+=f.inArc();
+            changes+=pose!=previous;
+            if(f.hammer && f.attack==40)REQUIRE(pose==28);
+            previous=pose;
+        }
+        REQUIRE(changes==14 && contacts==(f.hammer?20:18));
+    }
+    {
+        Game training(store);
+        training.enterWorld(false,true);
+        REQUIRE(training.fight.trained);
+        training.fight.stopped=200;
+        Input book;book.techniques=true;
+        training.step(book,Tick);training.step({},.08f);
+        REQUIRE(training.screen==Screen::Techniques && training.fight.stopped==200);
+        training.step(book,Tick);REQUIRE(training.screen==Screen::Play);
+        Checkpoint legacy{FileState::Valid,LampX,523,Court,5,false,false,false,true,true};
+        training.save=legacy;training.enterWorld(true);
+        REQUIRE(training.stairsOpen() && training.fight.trained);
+        Combat chain;
+        Runner fighter;
+        fighter.place(Gallery,417,451);
+        chain.stopped=500;chain.trained=true;
+        for(int i=0;i<180;i++){
+            bool press=i==0 || i==26 || i==79;
+            chain.update(fighter,0,false,false,false,press,false);
+        }
+        REQUIRE(chain.sentry.hp==3 && chain.energy==20 && !chain.attack);
+        Combat f;
+        Runner actor;
+        actor.place(Court,280,523);
+        auto swing=[&]{
+            f.update(actor,0,false,false,false,true,false);
+            int dmg=f.damage();
+            while(f.attack)f.update(actor,0,false,false,false,false,false);
+            return dmg;
+        };
+        REQUIRE(swing()==1 && swing()==1 && swing()==1 && !f.combo);
+        f.trained=true;
+        REQUIRE(swing()==1 && swing()==1 && swing()==2 && !f.combo);
+        REQUIRE(swing()==1);
+        for(int i=0;i<31;i++)f.update(actor,0,false,false,false,false,false);
+        REQUIRE(!f.combo);
+        f.update(actor,0,true,false,true,true,false);
+        REQUIRE(f.aerial && f.damage()==2);
+    }
+    {
+        Combat f; f.hammer=true;f.stopped=500;
+        Runner actor;actor.place(Gallery,417,451);
+        auto swing=[&](bool press,bool held){
+            f.update(actor,0,false,false,false,press,false,false,false,false,held);
+        };
+        for(int i=0;i<180;i++)swing(i==0 || i==55,false);
+        REQUIRE(f.sentry.hp==2 && f.energy==20 && !f.attack);
+        f.sentry.hp=7;
+        for(int i=0;i<120;i++)swing(i==0,true);
+        REQUIRE(f.attack==56 && f.charge==Combat::FullCharge && f.sentry.hp==7);
+        Combat interrupted=f;interrupted.stopped=0;
+        REQUIRE(interrupted.takeHit() && !interrupted.charge && !interrupted.attack);
+        REQUIRE(!interrupted.charged && !interrupted.combo && !interrupted.queued);
+        for(int i=0;i<45;i++)swing(false,false);
+        REQUIRE(f.sentry.hp==2 && f.charged);
+        for(int i=0;i<60;i++)swing(false,false);
+        REQUIRE(!f.attack && !f.charged);
+    }
+    for(bool heavy:{false,true}){
+        Combat f;f.trained=true;f.hammer=heavy;f.stopped=240;
+        Runner actor;actor.place(Gallery,430,451);
+        f.update(actor,0,false,false,false,true,true,false,false,false,false,true);
+        REQUIRE(!f.dive && f.guard);
+        for(int i=0;i<22;i++)f.update(actor,0,i==0,false,true,false,false);
+        REQUIRE(!actor.grounded && !f.descent);
+        f.descent=true;
+        f.update(actor,0,false,false,false,true,!heavy,false,false,false,false,!heavy);
+        REQUIRE(f.dive && f.attack==33 && f.sentry.hp==7);
+        for(int i=0;i<75;i++)f.update(actor,0,false,false,false,false,false);
+        REQUIRE(actor.grounded && f.sentry.hp==4 && !f.dive && !f.attack);
+        Game plunge(store);plunge.enterWorld(false,true);
+        plunge.spawn(Gallery,940,451);
+        plunge.hero.grounded=false;plunge.fight.hammer=heavy;
+        plunge.strikeQueued=true;
+        Input down;down.down=true;
+        plunge.tick(down);
+        REQUIRE(plunge.fight.dive && !plunge.fight.inArc());
+        for(int i=0;i<90 && plunge.fight.dive;i++)plunge.tick({});
+        REQUIRE(!plunge.fight.dive && !plunge.fight.attack);
+    }
+    {
+        Crawler armor{1070};
+        armor.start(Action::Turning,22);
+        armor.recoil(1,1,465,1080);
+        REQUIRE(armor.braced());
+        armor.recoil(3,1,465,1080);
+        REQUIRE(armor.x==1080 && armor.resist && armor.action==Action::Stunned);
+        armor.start(Action::Tracking,0);
+        armor.recoil(3,-1,465,1080);
+        REQUIRE(armor.action==Action::Tracking && armor.x==1080);
+        armor.resist=0;armor.start(Action::Locked,45);
+        armor.recoil(3,-1,465,1080);
+        REQUIRE(armor.action==Action::Locked && armor.remaining==45);
+        {
+            Combat f;f.pipes=4;f.resetPair();Runner h;h.place(Flues,515,451);
+            f.viewX=760;f.viewHalf=470;
+            for(int i=0;i<119;i++)f.sporeAttack(h);
+            REQUIRE(f.cycle==119);
+            f.viewX=330;f.sporeAttack(h);
+            REQUIRE(!f.cycle && !f.sporeShot);
+            f.viewX=760;f.stopped=50;f.sporeAttack(h);
+            REQUIRE(!f.cycle);
+        }
+        for(bool hammer:{false,true})for(int section=0;section<4;section++){
+            Combat f;f.hammer=hammer;f.trained=true;f.pipes=section==2?5:section*2;f.resetPair();f.worker.x=750;
+            f.stopped=400;f.active=true;f.spirit=0;
+            Runner actor;actor.place(Room(Stairs+section),690,451);
+            for(int n=0;n<190;n++){
+                bool press=n==0 || (hammer?n==55:n==26 || n==79);
+                f.update(actor,0,false,false,false,press,false);
+            }
+            REQUIRE(f.worker.hp==f.workerLife()-(hammer?5:4) && f.energy==20);
+        }
+    }
+    {
+        Combat f;f.trained=true;f.combo=1;
+        f.earn();f.combo=2;f.earn();f.combo=3;f.earn();
+        REQUIRE(f.energy==20);
+        f.resetString();f.earn(20);REQUIRE(f.energy==40);
+        f.energy=99;f.earn();REQUIRE(f.energy==100);
+        REQUIRE(Effects::samples(Backhand)!=Effects::samples(Thrust));
+        REQUIRE(Effects::samples(DiveHit)!=Effects::samples(HammerDrop));
+        Game before=g;
+        g.enterWorld(false,true);
+        g.fight.hammer=true;
+        Input hold;hold.strike=true;hold.holdingStrike=true;
+        g.step(hold,Tick);hold.strike=false;
+        for(int n=0;n<95;n++)g.step(hold,Tick);
+        REQUIRE(g.fight.charge==Combat::FullCharge && (g.fight.sounds&(1u<<ChargeReady)));
+        snapshot("charged-smash.png");
+        key(&Input::techniques);snapshot("manual-practice.png");
+        key(&Input::techniques);
+        for(int n=0;n<20;n++)g.step({},Tick);
+        REQUIRE(g.fight.charged && (g.fight.sounds&(1u<<HammerDrop)));
+        snapshot("hammer-drop.png");
+        g.options.reduced=true;g.muted=true;
+        snapshot("hammer-reduced.png");
+        g=before;
+    }
+    // Branches must be traversable without a core, hammer or Chronobell.
+    {
+        Game original=g;
+        // Phase 18 used the old lift and pressure doors as stable save locations.
+        for(int r=Stairs;r<=Valve;r++){
+            Checkpoint old{FileState::Valid,r==Valve?1550:1530,int(sites[r][1].y),Room(r),7,true,false,false,true,true};
+            old.pipes=2*(r-Stairs+1);
+            REQUIRE(store.saveWorld(old));
+            g=Game(store);confirm();
+            REQUIRE(g.hero.grounded && g.hero.room==r && !g.discoveries && !g.discovered(Pump));
+        }
+        Checkpoint finished{FileState::Valid,1470,451,Gallery,7,true,true,true,true,true,2,false,9,true,2,true,true,true};
+        REQUIRE(store.saveWorld(finished));
+        g=Game(store);confirm();
+        REQUIRE(g.completed && g.hero.x==LandingX && g.nearby()==1 && g.fight.hammer && g.bell);
+        fs::remove(store.worldFile());
+        g=Game(store);g.enterWorld(false);
+        g.fight.lamp=true;g.fight.bug.hp=0;
+        auto walkTo=[&](float x){
+            Input right;right.move=1;
+            for(int i=0;i<900 && g.hero.x<x;i++)g.step(right,Tick);
+        };
+        auto jumpAt=[&](int x){
+            walkTo(float(x));
+            Input jump;jump.move=1;jump.jump=jump.held=true;
+            for(int i=0;i<120;i++){
+                g.step(jump,Tick);jump.jump=false;
+                if(g.hero.grounded)break;
+            }
+        };
+        auto stop=[&]{for(int i=0;i<40;i++)g.step({},Tick);};
+        g.spawn(Court,1430,283);
+        jumpAt(1620);walkTo(1898);stop();key(&Input::interact);
+        REQUIRE(g.hero.room==Court && g.discoveries==TowerBit);
+        for(auto b:branches){
+            if(b.room==Chapel){
+                g.fight.trained=true;g.fight.restoreSpan(2);
+                g.spawn(Gallery,514,451);jumpAt(551);stop();
+            }else{
+                if(b.room==Forge){g.fight.pipes=4;g.gapSeen=true;}
+                if(b.room==Canal)g.fight.pipes=8;
+                g.spawn(b.parent,b.x-180,b.y);walkTo(float(b.x-12));stop();
+            }
+            REQUIRE(g.beside(b.x,b.y));
+            int waves=g.fight.pipes;
+            key(&Input::interact);
+            REQUIRE(g.hero.room==b.room && g.nearby()==0 && g.discovered(b.room));
+            REQUIRE(!g.fight.sealed(b.room) && !g.hero.hasCore && !g.bell && !g.ownsHammer);
+            g=Game(store);confirm();
+            REQUIRE(g.hero.room==b.room && g.hero.grounded && g.discovered(b.room));
+            REQUIRE(g.fight.pipes==waves && (b.room!=Vault || (!g.stairsOpen() && !g.fight.trained && !g.fight.descent)));
+            key(&Input::interact);
+            REQUIRE(g.hero.room==b.parent && g.beside(b.x,b.y));
+            key(&Input::interact);
+            if(b.room==Vault){jumpAt(220);jumpAt(450);jumpAt(730);jumpAt(963);}
+            if(b.room==Chapel){jumpAt(205);jumpAt(435);jumpAt(692);jumpAt(935);}
+            if(b.room==Forge){jumpAt(442);jumpAt(1070);}
+            if(b.room==Canal){jumpAt(260);jumpAt(630);jumpAt(980);jumpAt(1295);}
+            walkTo(sites[b.room][1].x-12);stop();
+            REQUIRE(g.nearby()==1 && g.hero.grounded);
+            REQUIRE(g.cameraX>extent(b.room)/2 && g.cameraX<=extent(b.room)-640/g.zoom+1);
+            snapshot(TextFormat("branch-%d.png",int(b.room)));
+            if(b.room==Canal){
+                key(&Input::letter);
+                REQUIRE(g.district && g.districtRooms[g.districtIndex]==Canal);
+                snapshot("district.png");
+                click(163,158);REQUIRE(g.districtRooms[g.districtIndex]==Chapel);
+                key(&Input::adjust);REQUIRE(!g.district);
+                click(640,72);REQUIRE(g.district);back();
+            }
+            key(&Input::interact);
+            REQUIRE(g.hero.room==b.parent && g.fight.pipes==waves);
+        }
+        REQUIRE(g.discoveries==31 && store.readCheckpoint().discoveries==31);
+        auto saved=store.readCheckpoint();
+        saved.discoveries=32;REQUIRE(!store.saveWorld(saved));
+        REQUIRE(store.readCheckpoint().discoveries==31);
+        saved.discoveries=31|cacheFor(Canal)->bit;
+        REQUIRE(!store.saveWorld(saved));
+        g.spawn(Canal,1492,430);
+        key(&Input::interact);
+        REQUIRE(!g.claimed(*cacheFor(Canal)));
+        g.spawn(Canal,1640,430);
+        REQUIRE(g.fight.worker.hp==14);
+        g.fight.stopped=600;
+        for(int i=0;i<600 && g.fight.worker.hp;i++){
+            g.strikeQueued=!g.fight.attack;g.tick({});
+        }
+        REQUIRE(!g.fight.worker.hp && (store.readCheckpoint().discoveries&TidejawBit));
+        g.spawn(Canal,116,440);
+        REQUIRE(!g.fight.worker.hp);
+        for(auto& cache:caches){
+            auto r=cache.room;
+            g.spawn(r,116,int(sites[r][0].y));
+            g.hero.place(r,cache.site.x,cache.site.y);g.camera(true);
+            g.toastTime=0;
+            snapshot(TextFormat("cache-%d.png",int(r)));
+            int before=g.discoveries;
+            g.writable=false;key(&Input::interact);
+            REQUIRE(g.discoveries==before);
+            g.writable=true;key(&Input::interact);
+            REQUIRE(g.claimed(cache) && g.discoveries==(before|cache.bit));
+            if(r==Chapel){
+                key(&Input::letter);snapshot("chapel-claimed.png");back();
+            }
+            key(&Input::interact);
+            REQUIRE(g.discoveries==(before|cache.bit));
+            if(r==Canal)REQUIRE(g.nearby()==0 && g.hero.room==Canal);
+            g=Game(store);confirm();
+            REQUIRE(g.hero.room==r && g.claimed(cache));
+            key(&Input::interact);
+            REQUIRE(g.hero.room==entrance(r).parent && g.claimed(cache));
+        }
+        g.fight.fallen=153;g.tick({});
+        REQUIRE(g.hero.room==Court);
+        for(auto& cache:caches)REQUIRE(g.claimed(cache));
+        g.fight.pipes=9;g.spawn(Court,460,523);
+        key(&Input::interact);
+        REQUIRE(g.hero.room==Stairs && !g.fight.sealed(Stairs) && g.record());
+        for(int r=Stairs;r<=Valve;r++){
+            g.hero.place(Room(r),sites[r][1].x,sites[r][1].y);
+            key(&Input::interact);
+            REQUIRE(g.hero.room==(r==Valve?Pump:Room(r+1)) && g.shortcut());
+            REQUIRE(store.readCheckpoint().room==g.hero.room);
+        }
+        key(&Input::letter);
+        if(!g.district)key(&Input::adjust);
+        snapshot("district-shortcut.png");
+        REQUIRE(g.brassStock()==12 && g.steelStock()==2);
+        // Real victory, recruitment and exclusive forging.
+        g.discoveries=discoveryBit(Forge);
+        g.fight.pipes=4;
+        g.spawn(Forge,1390,425);g.open(Screen::Play);
+        REQUIRE(g.brassStock()==8 && g.steelStock()==1 && g.record());
+        g.equip(3);REQUIRE(!g.fight.ferrin);
+        key(&Input::interact);snapshot("forge-dormant.png");confirm();
+        REQUIRE(g.fight.smith);
+        key(&Input::interact);REQUIRE(!g.fight.smith && !g.restored());
+        key(&Input::interact);confirm();
+        int poses=0;
+        for(int i=0;i<12000 && g.fight.smith;i++){
+            auto& f=g.fight;auto& b=f.worker;
+            Input a;float dx=b.x-g.hero.x;
+            if(b.action==Action::Locked && !(poses&(1<<f.pattern))){
+                poses|=1<<f.pattern;snapshot(TextFormat("smith-%d.png",f.pattern));
+            }
+            if(b.action==Action::Turning){
+                a.move=dx>0?1:-1;a.strike=std::abs(dx)<74 && !f.attack;
+            }else if(!f.pattern)a.guard=true;
+            else if(b.action==Action::Locked && b.remaining<25){a.jump=g.hero.grounded;a.held=true;}
+            else a.held=true;
+            g.step(a,Tick);
+        }
+        REQUIRE(poses==7 && g.restored() && !g.canForge() && !g.fight.ferrin);
+        REQUIRE(store.readCheckpoint().discoveries&SmithBit);
+        g=Game(store);confirm();
+        g.hero.place(Forge,1390,425);g.camera(true);
+        g.safeX=1390;
+        key(&Input::interact);confirm();REQUIRE(!g.fight.reinforced);back();
+        Input pick;pick.weapon=3;g.step(pick,Tick);
+        REQUIRE(g.fight.ferrin && g.fight.hammer && g.canForge());
+        snapshot("ferrin.png");
+        key(&Input::letter);key(&Input::materials);confirm();
+        REQUIRE(g.inventory && !g.fight.reinforced);
+        back();back();key(&Input::interact);
+        REQUIRE(g.canForge() && g.inventory);
+        snapshot("forge-preview.png");
+        g.disk.folder.clear();confirm();
+        REQUIRE(g.forgeFailed && !g.fight.reinforced && g.steelStock()==1 && g.brassStock()==8);
+        REQUIRE(!(store.readCheckpoint().discoveries&ReinforcedBit));
+        g.disk=store;confirm();
+        REQUIRE(!g.inventory && g.fight.reinforced && g.steelStock()==0 && g.brassStock()==2);
+        g=Game(store);confirm();
+        REQUIRE(g.fight.reinforced && g.fight.ferrin && g.atForge() && !g.canForge());
+        Game equippedSmith=g;
+        Input moveSmith;moveSmith.move=-1;
+        for(int i=0;i<28;i++)g.step(moveSmith,Tick);
+        REQUIRE(g.hero.x<1390 && g.fight.ferrin);
+        snapshot("ferrin-run.png");
+        key(&Input::strike);
+        for(int i=0;i<43;i++)g.step({},Tick);
+        REQUIRE(g.fight.inArc() && g.fight.damage()==2);
+        snapshot("ferrin-strike.png");
+        g=equippedSmith;
+        g.equip(1);REQUIRE(!g.fight.ferrin && !g.fight.hammer);
+        key(&Input::interact);confirm();back();
+        REQUIRE(g.brassStock()==2 && g.steelStock()==0);
+        Combat blade=g.fight;blade.hammer=false;
+        int total=0;
+        for(int i=1;i<=3;i++){blade.combo=i;total+=blade.damage();}
+        REQUIRE(total==5 && blade.damage()==3);
+        blade.special=true;REQUIRE(blade.damage()==2);
+        blade.special=false;blade.hammer=true;blade.combo=2;REQUIRE(blade.damage()==3);
+        g.fight.fallen=153;g.tick({});
+        REQUIRE(g.fight.reinforced && g.brassStock()==2);
+        g.enterWorld(false,true);
+        REQUIRE(!g.fight.reinforced && !g.canForge() && !g.brassStock() && !g.steelStock());
+        REQUIRE(store.readCheckpoint().discoveries&ReinforcedBit);
+        fs::remove(store.worldFile());
+        g=original;
+    }
+    {
+        Game original=g;
+        g.open(Screen::Play);
+        g.writable=false;g.worldTime=4;
+        for(int i=0;i<RoomCount;i++){
+            Room room=Room(i);
+            g.spawn(room,int(sites[i][0].x)+20,int(sites[i][0].y));
+            g.options.reduced=false;g.toastTime=0;
+            g.zoom=1.f;g.camera(true);
+            snapshot(TextFormat("scene-%d.png",i));
+        }
+        for(int i=0;i<2;i++){
+            g=original;g.open(Screen::Play);g.fight.descent=true;
+            g.spawn(Boilers,540,451);
+            g.fight.pipes=2;g.fight.resetPair();
+            g.fight.active=true;g.fight.cycle=81;g.fight.vent=625;
+            g.fight.worker.start(Action::Locked,58);
+            g.options.reduced=i==0;
+            g.zoom=i?1.35f:1.f;g.camera(true);
+            snapshot(i?"warning-close.png":"warning-wide.png");
+            g.enterWorld(false,true);g.hero.x=1770;
+            g.keeper.active=true;g.keeper.time=123;
+            g.keeper.pattern=Keeper::Plume;g.keeper.target=1810;
+            g.zoom=i?1.35f:1.f;g.camera(true);
+            snapshot(i?"keeper-close.png":"keeper-wide.png");
+        }
+        g=original;
+    }
     Game arsenal=g;
+    key(&Input::gunnerPractice);
+    REQUIRE(g.practice && !g.writable && g.keeper.gunner && g.keeper.hp==Keeper::GunMax);
+    key(&Input::boss);
+    REQUIRE(!g.keeper.gunner && g.keeper.hp==Keeper::Max);
+    g.hero.x=1910;g.keeper.active=true;g.keeper.hp=1;g.keeper.time=Keeper::Attack+1;
+    g.fight.attack=28;g.fight.wind=1;
+    for(int i=0;i<30 && !g.keeper.gunner;i++)g.tick({});
+    REQUIRE(g.keeper.gunner && g.keeper.active && g.keeper.hp==Keeper::GunMax && !g.hero.hasCore);
     key(&Input::boss);
     Input pick;pick.weapon=2;
     g.step(pick,Tick);
@@ -94,6 +614,22 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     for(int i=0;i<45;i++)g.step(pick,Tick);
     REQUIRE(g.fight.hammer && g.fight.inArc());
     snapshot("hammer-impact.png");
+    {
+        Game saved=g;
+        for(int height:{720,1080}){
+            resizeCanvas(canvas,height/720.f);
+            for(int direction:{-1,1})for(bool heavy:{false,true}){
+                g.hero.facing=g.fight.wind=direction;
+                g.fight.hammer=heavy;
+                g.fight.attack=heavy?40:24;
+                std::string name=std::string(heavy?"hammer":"blade")+
+                    (direction>0?"-right-":"-left-")+std::to_string(height)+".png";
+                snapshot(name.c_str());
+            }
+        }
+        g=saved;
+        resizeCanvas(canvas,1);
+    }
     {
         Game stress=g;
         stress.fight.shards=19;stress.fight.releaseRing=32;stress.fight.mend=58;
@@ -118,13 +654,13 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     g.keeper.active=true;g.keeper.time=Keeper::Attack;
     g.step(blow,Tick);
     for(int i=0;i<100;i++)g.step({},Tick);
-    REQUIRE(g.keeper.hp==Keeper::Max-1 && !g.fight.attack);
+    REQUIRE(g.keeper.hp==Keeper::Max-2 && !g.fight.attack);
     pick.weapon=1;
     g=arsenal;
     Game rehearsal=g;
     rehearsal.enterWorld(false,true);
     rehearsal.hero.hasCore=true;
-    rehearsal.spawn(Gallery,1470,451);
+    rehearsal.spawn(Gallery,LandingX,451);
     rehearsal.interact();
     for(int i=0;i<17*60;i++)rehearsal.step({},1.f/60);
     REQUIRE(rehearsal.screen==Screen::Finale && store.readCheckpoint().state==FileState::Empty);
@@ -174,16 +710,29 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     g.step({},.06f);
     for(int i=0;i<120;i++) g.step({},1.f/60);
     snapshot("menu-shot.png");
+    click(180,512);REQUIRE(g.screen==Screen::Techniques);
+    snapshot("manual-locked.png");
+    click(1050,650);REQUIRE(g.screen==Screen::Title);
+    g=Game(store);
     click(180,340);
     REQUIRE(g.screen==Screen::Title);
     move(-1);
-    REQUIRE(g.selected==3);
+    REQUIRE(g.selected==4);
     move(1);
     REQUIRE(g.selected==1);
     move(1);
     confirm();
     REQUIRE(g.screen==Screen::Settings);
     snapshot("settings.png");
+    click(170,330);click(170,389);click(170,450);
+    auto levels=store.readSettings();
+    REQUIRE(!levels.voice && !levels.music && !levels.effects);
+    // Volume arrows follow the pressed key even if the opposite movement key is held.
+    Input volume;volume.adjust=true;volume.volumeStep=1;volume.move=-1;
+    g.step(volume,Tick);REQUIRE(g.options.effects==1 && store.readSettings().effects==1);
+    volume.volumeStep=-1;volume.move=1;
+    g.step(volume,Tick);g.step(volume,Tick);REQUIRE(!g.options.effects);
+    g.options.voice=g.options.music=g.options.effects=10;g.selected=0;
     confirm();move(1);confirm();
     REQUIRE(store.readSettings().reduced && store.readSettings().fullscreen);
     back();move(-1);confirm();
@@ -206,6 +755,8 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     move(1);confirm();back();
     REQUIRE(g.screen==Screen::Pause);
     move(1);confirm();
+    REQUIRE(g.screen==Screen::Techniques);
+    back();move(1);confirm();
     REQUIRE(g.screen==Screen::Title && store.readCheckpoint().x==x);
     snapshot("continue.png");
     move(1);confirm();
@@ -228,10 +779,10 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         REQUIRE(g.screen==Screen::Pause);
         click(171,380);
         REQUIRE(g.screen==Screen::Settings);
-        click(170,330);click(146,436);
+        click(170,510);click(146,505);
         REQUIRE(g.screen==Screen::Title && g.save.x==x);
     }
-    for(auto view : {Viewport(1920,1080),Viewport(800,600),Viewport(2048,900)}) {
+    for(auto view : {Viewport(1920,1080),Viewport(800,600),Viewport(2048,900),Viewport(3840,2160),Viewport(900,1600)}) {
         REQUIRE(g.hit(view.local({view.x+185*view.scale,view.y+395*view.scale}))==1);
         REQUIRE(g.hit(view.local({0,0}))==-1);
     }
@@ -364,7 +915,9 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     g.spawn(Stairs,295,379);
     REQUIRE(g.atBench());
     snapshot("workshop.png");
+    g.fight.combo=2;g.fight.window=25;
     key(&Input::interact);
+    REQUIRE(!g.fight.combo && !g.fight.window);
     REQUIRE(g.fight.hammer && store.readCheckpoint().weapons==2 && !g.atBench());
     g=Game(store);confirm();
     REQUIRE(g.ownsHammer && g.fight.hammer);
@@ -373,9 +926,9 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     g.tick({});
     g.step(cast,Tick);
     for(int n=0;n<40;n++)g.tick({});
-    REQUIRE(g.fight.flying && g.fight.worker.hp==Armor && g.fight.bolt.x==g.hero.x+49);
+    REQUIRE(g.fight.flying && g.fight.worker.hp==g.fight.workerLife() && g.fight.bolt.x==g.hero.x+49);
     for(int n=0;n<24 && g.fight.flying;n++)g.tick({});
-    REQUIRE(g.fight.worker.hp==Armor-2 && g.fight.spirit==1 && g.fight.arcs==2 && g.fight.energy==10);
+    REQUIRE(g.fight.worker.hp==g.fight.workerLife()-2 && g.fight.spirit==2 && g.fight.arcs==2 && g.fight.energy==10);
     snapshot("chain.png");
     for(int n=0;n<45;n++)g.tick({});
     int wait=g.fight.lightning;
@@ -445,7 +998,7 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     REQUIRE(g.fight.life==MaxLife && g.fight.bug.x==530 && g.fight.bug.remaining==60);
     g.tick({});REQUIRE(g.fight.life==MaxLife-1);
     g.enterWorld(false,true);
-    g.spawn(Stairs,540,451);g.fight.pipes=0;g.fight.cycle=110;g.fight.vent=540;g.fight.stopped=40;
+    g.fight.pipes=0;g.spawn(Stairs,540,451);g.fight.cycle=110;g.fight.vent=540;g.fight.stopped=40;
     for(int i=0;i<40;i++)g.tick({});
     REQUIRE(g.fight.cycle==110 && g.fight.life==MaxLife);
     g.tick({});REQUIRE(g.fight.life==MaxLife-1);
@@ -454,7 +1007,7 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         g.keeper.time=exposed?Keeper::Attack+10:100;
         g.fight.stopped=600;
         for(int i=0;i<600;i++){g.strikeQueued=!g.fight.attack;g.tick({});}
-        REQUIRE(g.keeper.hp==Keeper::Max-int(exposed));
+        REQUIRE(g.keeper.hp==Keeper::Max-(exposed?Keeper::OpeningCap:0));
     }
     REQUIRE(store.saveWorld(lampSave));
     for(int hz:{30,60,144}){
@@ -540,10 +1093,35 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         REQUIRE(g.fight.energy==(exposed?10:0));
         std::cout<<"Freeze probe hammer "<<hammer<<" open "<<exposed<<" damage "<<Keeper::Max-g.keeper.hp<<"\n";
     }
+    // Exercise actual press, hold and release at different frame intervals.
+    for(int hz:{30,60,144})for(bool hammer:{false,true})for(int sealLeft:{2,9}){
+        auto prior=store.readCheckpoint();
+        Game trial(store);trial.enterWorld(false,true);
+        trial.hero.x=1910;trial.keeper.active=true;trial.keeper.time=Keeper::Attack+1;
+        trial.keeper.hp=2*Keeper::Seal+sealLeft;
+        auto& f=trial.fight;
+        f.hammer=hammer;f.stopped=600;
+        for(int i=0;i<hz*3;i++){
+            Input action;
+            action.strike=hammer?i==0:!f.attack;
+            action.holdingStrike=hammer && i<hz;
+            trial.step(action,1.f/hz);
+        }
+        REQUIRE(trial.keeper.hp==2*Keeper::Seal+std::max(0,sealLeft-4));
+        REQUIRE(trial.keeper.struck && f.energy<=20 && f.stopped>0);
+        REQUIRE(!trial.record() && Storage::encode(prior)==Storage::encode(store.readCheckpoint()));
+    }
+    {
+        Game lapse(store);lapse.enterWorld(false,true);lapse.hero.x=1910;
+        lapse.keeper.active=true;lapse.keeper.time=Keeper::Attack+2;
+        lapse.fight.stopped=400;
+        for(int n=0;n<225;n++){lapse.strikeQueued=n==0 || n==120;lapse.tick({});}
+        REQUIRE(lapse.keeper.struck && lapse.keeper.hp==Keeper::Max-1);
+    }
     // Every vent leaves a side reachable with a single grounded step.
     for(int phase=1;phase<=3;phase++)for(float x:{1380.f,1445.f,1800.f,1900.f,1940.f}){
         g.enterWorld(false,true);g.hero.x=x;
-        auto& k=g.keeper;k.active=k.steam=true;k.hp=Keeper::Seal*(4-phase);k.target=x;k.time=122;
+        auto& k=g.keeper;k.active=true;k.pattern=Keeper::Plume;k.hp=Keeper::Seal*(4-phase);k.target=x;k.time=122;
         Input escape;escape.dodge=true;escape.move=x-Keeper::Left<k.width()+35?1:-1;
         g.step(escape,Tick);
         for(int n=0;n<115;n++)g.tick({});
@@ -551,15 +1129,15 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     }
     // A frozen counter window must not renew the double damage bonus.
     g.enterWorld(false,true);g.spawn(Court,510,523);
-    g.fight.hammer=false;g.fight.bug=Crawler{563};g.fight.bug.start(Action::Stunned,80);g.fight.bug.riposte=true;
+    g.fight.hammer=false;g.fight.bug=Crawler{563,-1,7};g.fight.bug.start(Action::Stunned,80);g.fight.bug.riposte=true;
     g.fight.stopped=130;
     for(int i=0;i<120;i++){g.strikeQueued=i==0 || i==60;g.tick({});}
-    REQUIRE(g.fight.bug.hp==1 && !g.fight.bug.riposte);
+    REQUIRE(g.fight.bug.hp==3 && !g.fight.bug.riposte);
     for(int i=0;i<100;i++)g.tick({});
     REQUIRE(g.fight.bug.action!=Action::Stunned);
     // End-to-end navigation through ordinary inputs at different render rates.
-    for (int hz : {30,60,144}) for(bool pumpFirst : {false,true})
-    for(int kit=0;kit<=(hz==60 && pumpFirst?2:0);kit++){
+    for (int hz : {30,60,144}) for(bool tryLockedStairs : {false,true})
+    for(int kit=0;kit<=(hz==60 && tryLockedStairs?2:0);kit++){
         const char* loadout=kit==0?"blade":kit==1?"hammer":"mixed";
         int hits=0,parries=0,heals=0,frozenDamage=0,retries=0;
         auto sample=[&](Input input){
@@ -575,7 +1153,7 @@ static int checks(const Art& art,RenderTexture2D& canvas){
             retries+=alive && f.fallen;
         };
         auto report=[&](int stage,float seconds){
-            if(hz==60 && pumpFirst)std::cout<<"Balance "<<loadout<<" stage "<<stage<<" seconds "<<seconds
+            if(hz==60 && tryLockedStairs)std::cout<<"Balance "<<loadout<<" stage "<<stage<<" seconds "<<seconds
                 <<" hits "<<hits<<" parries "<<parries<<" mends "<<heals<<" frozenKeeperDamage "<<frozenDamage<<" deaths "<<retries<<"\n";
             hits=parries=heals=frozenDamage=retries=0;
         };
@@ -586,9 +1164,10 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         Input left;left.move=-1;
         for(int i=0;g.hero.x>300 && i<3*hz;i++)g.step(left,1.f/hz);
         for(int i=0;i<hz/4;i++)g.step({},1.f/hz);
-        g.options.reduced=false;
+        g.options.reduced=tryLockedStairs;
+        g.muted=tryLockedStairs;
         float dt=1.f/hz;
-        auto movie=(hz==30 && !pumpFirst && std::getenv("RECORD_ROUTE"))?std::fopen("route.rgba","wb"):nullptr;
+        auto movie=(hz==30 && !tryLockedStairs && std::getenv("RECORD_ROUTE"))?std::fopen("route.rgba","wb"):nullptr;
         auto update=[&](int dir,bool jump=false,bool dash=false){
             Input i;i.move=dir;i.held=true;i.jump=jump;i.dash=dash;
             g.step(i,dt);
@@ -638,9 +1217,22 @@ static int checks(const Art& art,RenderTexture2D& canvas){
                 g.step(a,1.f/hz);
             }
         };
-        if(!pumpFirst) {
+        if(tryLockedStairs){
+            run(132);stop();use();
+            REQUIRE(g.hero.room==Court && !g.stairsOpen());
+        }
+        {
             climb();
             REQUIRE(g.hero.room==Gallery);
+            REQUIRE(!g.fight.trained && g.fight.sentry.hp==7 && g.fight.wisp==4);
+            if(hz==60)snapshot("manual-post.png");
+            run(265);stop();use();
+            REQUIRE(g.screen==Screen::Techniques && g.fight.trained && store.readCheckpoint().trained);
+            if(hz==60)snapshot("manual-learned.png");
+            back();
+            REQUIRE(g.screen==Screen::Play);
+            Game resumed(store);resumed.enterWorld(true);
+            REQUIRE(resumed.fight.trained && !resumed.stairsOpen());
             run(290);leap(1);spanFight();
             REQUIRE(g.fight.span()==2 && store.readCheckpoint().span==2);
             run(700);
@@ -666,6 +1258,8 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         float startPipes=g.worldTime;
         for(int sector=0;sector<4;sector++){
             REQUIRE(g.hero.room==Stairs+sector);
+            REQUIRE(g.fight.descent==(sector>0));
+            if(sector>0)REQUIRE(store.readCheckpoint().descent);
             if(sector%2){run(285);leap(1);}
             run(485);
             bool shot=false;
@@ -674,22 +1268,29 @@ static int checks(const Art& art,RenderTexture2D& canvas){
                 Input a;
                 float dx=(f.worker.hp?f.worker.x:f.spiritX())-g.hero.x;
                 a.move=dx<0?-1:1;
+                if(hz==60 && kit==0 && !shot && sector && (sector==2?f.cycle>60:f.committed())){
+                    snapshot(TextFormat("guard-%d.png",sector));shot=true;
+                }
                 if(f.delay)a.move=0;
-                else if(f.spirit && f.cycle>0 && f.cycle<142){
+                else if(f.worker.hp && f.kind()==Combat::Kilnback && f.worker.action==Action::Locked && f.worker.remaining<32){
+                    a.jump=g.hero.grounded;a.held=true;
+                }else if(f.hasSpore() && f.spirit && f.cycle>=98 && f.cycle<190 && std::abs(g.hero.x-f.SporeX)>80){
+                    a.guard=true;
+                }else if(!f.hasSpore() && f.spirit && f.cycle>0 && f.cycle<142){
                     a.move=f.vent<760?1:-1;
                     if(std::abs(g.hero.x-f.vent)>85)a.move=0;
                     if(hz==60 && !shot && f.cycle>50){snapshot("chamber.png");shot=true;}
                 }else if(f.worker.action==Action::Charging && std::abs(dx)<105)a.guard=true;
-                else if(f.worker.hp || f.cooling())a.strike=std::abs(dx)<74 && !f.attack;
+                else if(f.worker.hp || f.hasSpore() || f.cooling())a.strike=std::abs(dx)<74 && !f.attack;
                 if(kit==2)a.weapon=f.worker.hp?1:2;
                 sample(a);
-                REQUIRE(!(f.worker.action==Action::Charging && f.spirit && f.cycle>=102 && f.cycle<142));
+                REQUIRE(!(f.worker.action==Action::Charging && f.spirit && f.cycle>0 && f.cycle<(f.hasSpore()?190:142)));
             }
             REQUIRE(g.hero.room==Stairs+sector && g.fight.pipes==2*sector+2);
             REQUIRE(store.readCheckpoint().pipes==g.fight.pipes);
             run(sector==2?1100:1120);leap(1);
             if(sector==2){run(1330);leap(1);}
-            run(1520);stop();
+            run(int(sites[g.hero.room][1].x)-16);stop();
             REQUIRE(g.nearby()==1);
             if(hz==60 && sector==3)snapshot("pressure.png");
             for(int i=0;i<hz*42 && g.hero.room==Stairs+sector;i++){
@@ -714,21 +1315,24 @@ static int checks(const Art& art,RenderTexture2D& canvas){
             auto& k=g.keeper;
             bool shot=false, plume=false;
             float farthest=0;
-            for(int i=0;i<hz*310 && k.hp && !g.fight.fallen;i++){
+            for(int i=0;i<hz*640 && k.hp && !g.fight.fallen;i++){
                 Input a;
                 float x=g.hero.x;
                 farthest=std::max(farthest,x);
                 if(!mode && hz==60 && k.move==3 && k.time==140)snapshot("wide.png");
+                if(!mode && hz==60 && k.gunner && k.move==3 && k.time>=137 && k.time<=138)snapshot("ironspitter.png");
                 if(k.open()){
                     a.move=1;
                     a.strike=!k.struck && x>k.center-Keeper::Reach+4 && !g.fight.attack;
-                }else if(k.steam){
-                    if(k.time<235 && std::abs(x-k.target)<k.width()+28)a.move=k.target>Keeper::Left+150?-1:1;
+                }else if(k.pattern==Keeper::Beam){
+                    a.move=1;
+                }else if(k.aimed()){
+                    if(k.time<k.release()+k.duration() && std::abs(x-k.target)<k.width()+28)a.move=k.target>Keeper::Left+150?-1:1;
                     if(!plume && hz==60 && k.time>177 && !mode){snapshot("keeper-vent.png");plume=true;}
                 }else if(!k.resolved){
-                    float until=(k.wave()-x-19)/4.3f;
-                    if(mode || k.move%2){
-                        a.jump=until<35 && until>20 && g.hero.grounded;
+                    float until=(k.wave()-x-19)/k.speed();
+                    if(mode || k.move%2 || k.bullets()){
+                        a.jump=until<32 && until>14 && g.hero.grounded;
                         a.held=true;
                     }else a.guard=until<17;
                     if(!shot && hz==60 && k.time>116 && !mode){snapshot("keeper.png");shot=true;}
@@ -739,10 +1343,18 @@ static int checks(const Art& art,RenderTexture2D& canvas){
             }
             if(!mode)report(4,k.ticks/120.f);
             if(!mode)std::cout<<"Arena reach "<<farthest<<"\n";
-            std::cout<<"Keeper "<<mode<<" rate "<<k.odds<<" vents "<<k.vents<<"/"<<k.decisions<<" hits "<<k.hits<<" seconds "<<k.ticks/120.f<<" hp "<<k.hp<<"\n";
+            std::cout<<"Keeper "<<mode<<" rate "<<k.odds<<" vents "<<k.vents<<"/"<<k.decisions<<" hits "<<k.hits<<" connected "<<k.connected<<"/"<<k.openings<<" partial "<<k.partial<<" seconds "<<k.ticks/120.f<<" hp "<<k.hp<<"\n";
         };
-        if(hz==60 && pumpFirst && !kit){
+        if(hz==60 && tryLockedStairs && !kit){
             Game saved=g;
+            for(bool single:{true,false}){
+                g=saved;g.writable=false;g.keeper.oneHit=single;
+                duel(1);
+                auto& result=g.keeper;
+                std::cout<<"Comparison single="<<single<<" connected="<<result.connected<<"/"<<result.openings
+                         <<" hits="<<result.hits<<" partial="<<result.partial<<" hp="<<result.hp<<"\n";
+                REQUIRE(!result.hp);
+            }
             for(int mode:{1,2}){
                 g=saved;g.writable=false;
                 auto& k=g.keeper;
@@ -794,7 +1406,7 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         back();
         run(798);leap(1,true);
         REQUIRE(g.hero.grounded && g.hero.x>=GapRight);
-        run(1490);stop();use();
+        run(LandingX+20);stop();use();
         REQUIRE(g.screen==Screen::Lift && !store.readCheckpoint().lift);
         for(int i=0;i<17*hz;i++){
             g.step({},dt);
@@ -810,7 +1422,7 @@ static int checks(const Art& art,RenderTexture2D& canvas){
         if(movie){std::fclose(movie);movie=nullptr;}
         run(1140);leap(-1,true);
         REQUIRE(g.hero.grounded && g.hero.x<GapLeft);
-        std::cout<<"Route OK "<<hz<<" hz pump first "<<pumpFirst<<"\n";
+        std::cout<<"Route OK "<<hz<<" hz tried locked stairs "<<tryLockedStairs<<"\n";
     }
     for(int late=0;late<=14;late++) {
         Runner test;
@@ -876,7 +1488,7 @@ static int checks(const Art& art,RenderTexture2D& canvas){
     REQUIRE(g.save.state==FileState::Invalid && g.selected==1);
     confirm();REQUIRE(skip()==0);back();move(-1);confirm();
     REQUIRE(g.screen==Screen::Title && store.readCheckpoint().state==FileState::Invalid);
-    click(180,511);REQUIRE(g.quit);
+    click(180,563);REQUIRE(g.quit);
     fs::remove(store.worldFile());
     fs::remove(store.settingsFile());
     fs::remove(store.folder);

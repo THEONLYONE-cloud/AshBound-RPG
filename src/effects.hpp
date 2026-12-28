@@ -5,7 +5,39 @@
 namespace chapter {
 struct Effects {
     static constexpr int rate=24000;
-    Sound sound[Count]{};
+    Sound sound[Count]{},speech[Dialogue::Total]{};
+    int speaking=-1;
+    bool pausedVoice=false;
+    void loadSpeech(int resourceId,int first,int end){
+        int size=0;
+        auto bytes=resource(resourceId,&size);
+        if(!bytes)return;
+        Wave wav=LoadWaveFromMemory(".wav",bytes,size);
+        if(!wav.data)return;
+        unsigned offset=0;
+        for(int i=first;i<end;i++){
+            Wave clip=wav;
+            clip.frameCount=Dialogue::ms[i]*wav.sampleRate/1000;
+            if(offset+clip.frameCount>wav.frameCount)break;
+            clip.data=static_cast<unsigned char*>(wav.data)+offset*wav.channels*wav.sampleSize/8;
+            speech[i]=LoadSoundFromWave(clip);
+            offset+=clip.frameCount;
+        }
+        UnloadWave(wav);
+    }
+    void syncSpeech(const Game& g){
+        int line=g.voice.current;
+        bool start=line!=speaking;
+        if(start && speaking>=0 && IsSoundValid(speech[speaking]))StopSound(speech[speaking]);
+        speaking=line;
+        if(line<0 || !IsSoundValid(speech[line])){pausedVoice=false;return;}
+        auto clip=speech[line];
+        SetSoundVolume(clip,g.muted?0.f:g.options.voice*.11f);
+        if(start){PlaySound(clip);pausedVoice=false;}
+        if(g.voicePaused() && !pausedVoice)PauseSound(clip);
+        if(!g.voicePaused() && pausedVoice)ResumeSound(clip);
+        pausedVoice=g.voicePaused();
+    }
     bool initialized=false, playing=false, suspended=false;
     Music battle{};
     float level=0;
@@ -20,12 +52,32 @@ struct Effects {
             smoothed+=.26f*(noise-smoothed);
             float v=0;
             switch(id){
+            case Gunshot:
+                v=(noise*.86f+.48f*sinf(2*PI*t*(240-620*t)))*expf(-29*t)
+                    +.22f*sinf(2*PI*960*t)*expf(-18*t);
+                break;
             case Leap: case Land: case Slip: case Air: case Heavy: case Crescent:{
                 float pitch=id==Heavy?85:id==Crescent?430:id==Leap?235:135;
                 float gain=id==Land?.28f:id==Leap?.18f:id==Air?.81f:.65f;
                 float rise=id==Land?0.f:id==Heavy?-72.f:340.f;
                 v=gain*(smoothed+.36f*sinf(2*PI*t*(pitch+rise*t)))*std::min(1.f,t*55)*expf((id==Land?-28:-10)*t);
                 if(id==Crescent)v+=.21f*sinf(2*PI*1330*t)*expf(-7*t);
+                break;
+            }
+            case Backhand: case Thrust:{
+                float u=(t-.055f)/.043f;
+                float pitch=id==Backhand?375+1200*t:560-930*t;
+                v=(.84f*smoothed+.12f*sinf(2*PI*pitch*t))*expf(-u*u);
+                if(id==Thrust)v+=.24f*sinf(2*PI*142*t)*expf(-14*t);
+                break;
+            }
+            case ChargeReady:
+                v=(.21f*sinf(2*PI*760*t)+.14f*sinf(2*PI*1531*t)+smoothed*.14f)*expf(-8*t);
+                break;
+            case DiveHit: case HammerDrop:{
+                float hz=id==DiveHit?147:64;
+                v=.61f*sinf(2*PI*t*(hz+122*expf(-42*t)))*expf(-8*t)+.48f*noise*expf(-30*t);
+                if(t>.052f)v+=smoothed*.61f*expf(-12*(t-.052f));
                 break;
             }
             case Vent: case Thunder: case Crack: case Slam: case Crush:{
@@ -69,14 +121,20 @@ struct Effects {
     void sync(Game& game){
         unsigned bits=game.fight.sounds;
         game.fight.sounds=0;
+        game.updateVoice(std::min(.08f,GetFrameTime()),bits);
+        bool panel=game.screen==Screen::Map || game.screen==Screen::Letter || game.screen==Screen::Pause ||
+            (game.screen==Screen::Settings && game.previous==Screen::Pause) ||
+            (game.screen==Screen::Techniques && game.bookFrom!=Screen::Title);
         bool boss=game.keeper.active && !game.fight.fallen && game.hero.room==Pump &&
-            (game.screen==Screen::Play || game.screen==Screen::Map || game.screen==Screen::Pause);
-        bool quiet=game.muted || game.screen==Screen::Pause || game.screen==Screen::Map;
-        if(!initialized && (quiet || (!bits && !boss)))return;
+            (game.screen==Screen::Play || panel);
+        bool quiet=game.muted || panel || game.inventory;
+        if(!initialized && game.voice.current<0 && (quiet || (!bits && !boss)))return;
         if(!initialized){
             initialized=true;
             if(!IsAudioDeviceReady())InitAudioDevice();
             if(!IsAudioDeviceReady())return;
+            loadSpeech(118,0,Dialogue::Slow);
+            loadSpeech(119,Dialogue::Slow,Dialogue::Total);
             for(int i=0;i<Count;i++){
                 auto pcm=samples(i);
                 Wave w{(unsigned)pcm.size(),rate,16,1,pcm.data()};
@@ -84,6 +142,7 @@ struct Effects {
             }
         }
         if(!IsAudioDeviceReady())return;
+        syncSpeech(game);
         if(boss && !quiet && !playing){
             if(!battle.ctxData){
                 int size=0;
@@ -105,28 +164,33 @@ struct Effects {
             }else{
                 if(suspended)ResumeMusicStream(battle);
                 suspended=false;
-                float target=game.fight.stopped?.06f:game.keeper.time<170?.21f:.36f;
+                auto& k=game.keeper;
+                float target=k.gunner?.57f:.39f+.045f*(k.phase()-1);
+                if(k.time<k.release())target*=.83f;
+                if(game.fight.stopped)target=.10f;
+                if(speaking>=0 && game.options.voice)target*=.58f;
                 level+=(target-level)*std::min(1.f,GetFrameTime()*7);
-                SetMusicVolume(battle,level);
+                SetMusicVolume(battle,level*game.options.music*.1f);
                 UpdateMusicStream(battle);
             }
         }
         // Reserve the foreground for warnings and damage even during chained hits.
         int voices=0;
-        for(int i:{Lock,Vent,Slam,Rush,Hurt,Parry,Shatter,Break,Crush,Impact,Blocked,
-                   Halt,ReleaseBell,Chime,Ward,Mend,Thunder,Crack,Crescent,Ignite,Air,Slip,Heavy,Swing,Leap,Land}){
+        for(int i:{Lock,Vent,Slam,Gunshot,Rush,Hurt,Parry,Shatter,Break,HammerDrop,DiveHit,Crush,Impact,Blocked,
+                   Halt,ReleaseBell,Chime,Ward,Mend,Thunder,Crack,Crescent,ChargeReady,Ignite,Air,Slip,Heavy,Backhand,Thrust,Swing,Leap,Land}){
             if(!IsSoundValid(sound[i]))continue;
             bool start=bits&(1u<<i);
             if(!start && !IsSoundPlaying(sound[i]))continue;
             if(quiet || ++voices>5){StopSound(sound[i]);continue;}
             if(start){
-                SetSoundVolume(sound[i],i==Lock?.95f:.68f);
+                SetSoundVolume(sound[i],game.options.effects*.1f*(i==Lock?.95f:.68f));
                 PlaySound(sound[i]);
             }
         }
     }
     ~Effects(){
         if(battle.ctxData)UnloadMusicStream(battle);
+        for(auto s:speech)if(IsSoundValid(s))UnloadSound(s);
         for(auto s:sound)if(IsSoundValid(s))UnloadSound(s);
     }
 };

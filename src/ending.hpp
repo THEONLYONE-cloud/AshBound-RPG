@@ -23,7 +23,7 @@ inline void sevenBells(float x,float y,float radius,float reveal){
     diamond(x,y,6,Fade(aqua,reveal));
 }
 
-inline void ending(const Game& g,Texture2D city,Texture2D sheet,Font ui,Font serif){
+inline void ending(const Game& g,const Texture2D (&beasts)[4],Texture2D city,Texture2D sheet,Font ui,Font serif){
     bool end=g.screen==Screen::Finale;
     float t=g.liftTime;
     float travel=g.options.reduced?0:std::min(1.f,t/6);
@@ -48,7 +48,8 @@ inline void ending(const Game& g,Texture2D city,Texture2D sheet,Font ui,Font ser
         }
         masonry({324,496,632,45},true);
         DrawRectangle(350,542,580,3,brass);
-        drawPose(sheet,640,496,0,1,WHITE);
+        if(g.fight.ferrin)drawFerrin(beasts,0,640,496,1);
+        else drawPose(sheet,640,496,0,1,WHITE);
         float reveal=std::clamp((t-9)/3,0.f,1.f);
         if(reveal>0)sevenBells(640,225,116,reveal);
         if(t<3.7f){

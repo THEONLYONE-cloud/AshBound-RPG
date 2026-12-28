@@ -57,7 +57,10 @@ struct Runner {
             if (std::abs(vx) < 12) return landing > .064f ? 19 : 20;
             if (landing > .085f) return 20;
         }
-        if (std::abs(vx) > 12) return 4 + int(stride/10) % 8;
+        if (std::abs(vx) > 12) {
+            int step=int(stride/5)%16;
+            return (step%2 ? 42 : 4)+step/2;
+        }
         float breath = std::fmod(idle, 2.4f);
         if (breath > 2.31f) return 3;
         constexpr int idleFrames[] = {0,1,0,2};
@@ -152,8 +155,8 @@ struct Runner {
 };
 
 void drawPose(Texture2D sheet, float x, float y, int frame, int facing, Color tint) {
-    float cell = sheet.width / 6.f;
-    Rectangle src = {cell*(frame%6),cell*(frame/6),cell*facing,cell};
+    float cell = sheet.width / 8.f;
+    Rectangle src = {cell*(frame%8),cell*(frame/8),cell*facing,cell};
     DrawTexturePro(sheet,src,{x,y,128,128},{64,100},0,tint);
 }
 
